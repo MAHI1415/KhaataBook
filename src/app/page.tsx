@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { BottomNav } from "@/components/BottomNav";
 import { BorrowerCard } from "@/components/BorrowerCard";
 import { BorrowerFormModal } from "@/components/BorrowerFormModal";
@@ -8,10 +9,16 @@ import { PaymentModal } from "@/components/PaymentModal";
 import { SetupGuideModal } from "@/components/SetupGuideModal";
 import { SummaryGrid } from "@/components/SummaryGrid";
 import {
+  calculateBorrowerRecurringInterest,
   calculateDashboardSummary,
   exportKhaataToCSV,
+  formatINR,
+  formatShortDate,
   getBorrowerStatus,
   getTodayISO,
+  getWeekdayInfo,
+  getWeekdayKey,
+  WEEKDAYS,
 } from "@/lib/calculations";
 import {
   createBorrower,
@@ -25,17 +32,22 @@ import { isSupabaseConfigured } from "@/lib/supabase";
 import {
   Borrower,
   BorrowerFormValues,
+  DayFilter,
   FilterTab,
   RecordPaymentInput,
+  Transaction,
+  WeekdayKey,
 } from "@/types/khaata";
 import {
   AlertTriangle,
+  CalendarDays,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Cloud,
   Database,
   Download,
+  History,
   IndianRupee,
   Plus,
   Search,
@@ -53,13 +65,16 @@ const STATUS_PRIORITY: Record<string, number> = {
 
 export default function HomePage() {
   const [borrowers, setBorrowers] = useState<Borrower[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
+  const [activeDay, setActiveDay] = useState<DayFilter>("all");
   const [showSettledSection, setShowSettledSection] = useState(true);
+  const [showDayHistory, setShowDayHistory] = useState(true);
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingBorrower, setEditingBorrower] = useState<Borrower | null>(null);
@@ -69,6 +84,7 @@ export default function HomePage() {
   const [isSetupOpen, setIsSetupOpen] = useState(false);
 
   const todayISO = getTodayISO();
+  const todayWeekdayKey = getWeekdayKey(todayISO);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -80,8 +96,12 @@ export default function HomePage() {
   const loadData = useCallback(async () => {
     try {
       setError(null);
-      const list = await fetchBorrowers();
+      const [list, txs] = await Promise.all([
+        fetchBorrowers(),
+        fetchAllTransactions(),
+      ]);
       setBorrowers(list);
+      setTransactions(txs);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to load khaata records."
@@ -100,13 +120,39 @@ export default function HomePage() {
     [borrowers, todayISO]
   );
 
+  const dayCounts = useMemo(() => {
+    const counts: Record<WeekdayKey, number> = {
+      mon: 0,
+      tue: 0,
+      wed: 0,
+      thu: 0,
+      fri: 0,
+      sat: 0,
+      sun: 0,
+    };
+    for (const b of borrowers) {
+      if (b.remaining_principal > 0) {
+        const key = getWeekdayKey(b.next_due_date);
+        counts[key] += 1;
+      }
+    }
+    return counts;
+  }, [borrowers]);
+
+  const dayFilteredBorrowers = useMemo(() => {
+    if (activeDay === "all") return borrowers;
+    return borrowers.filter(
+      (b) => getWeekdayKey(b.next_due_date) === activeDay
+    );
+  }, [borrowers, activeDay]);
+
   const filterCounts = useMemo(() => {
     let activeAll = 0;
     let dueToday = 0;
     let overdue = 0;
     let paid = 0;
     let settled = 0;
-    for (const b of borrowers) {
+    for (const b of dayFilteredBorrowers) {
       const s = getBorrowerStatus(b, todayISO);
       if (s === "settled") {
         settled += 1;
@@ -124,11 +170,11 @@ export default function HomePage() {
       paid,
       settled,
     };
-  }, [borrowers, todayISO]);
+  }, [dayFilteredBorrowers, todayISO]);
 
   const searchFiltered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return borrowers.filter((b) => {
+    return dayFilteredBorrowers.filter((b) => {
       if (!q) return true;
       return (
         b.name.toLowerCase().includes(q) ||
@@ -136,7 +182,7 @@ export default function HomePage() {
         b.notes.toLowerCase().includes(q)
       );
     });
-  }, [borrowers, searchQuery]);
+  }, [dayFilteredBorrowers, searchQuery]);
 
   const activeBorrowers = useMemo(() => {
     return searchFiltered
@@ -165,6 +211,42 @@ export default function HomePage() {
       );
   }, [searchFiltered, todayISO]);
 
+  const selectedDayInfo = useMemo(() => {
+    if (activeDay === "all") return null;
+    const weekday = WEEKDAYS.find((w) => w.key === activeDay) || WEEKDAYS[0];
+    const dayIds = new Set(dayFilteredBorrowers.map((b) => b.id));
+    const borrowerMap = new Map<string, Borrower>(
+      dayFilteredBorrowers.map((b) => [b.id, b])
+    );
+    const dayTxs = transactions
+      .filter((tx) => dayIds.has(tx.borrower_id))
+      .sort((a, b) => b.payment_date.localeCompare(a.payment_date));
+
+    let totalPrincipal = 0;
+    let totalInterestDue = 0;
+    let totalCollected = 0;
+    for (const b of dayFilteredBorrowers) {
+      totalPrincipal += b.remaining_principal;
+      if (b.remaining_principal > 0) {
+        totalInterestDue += calculateBorrowerRecurringInterest(b);
+      }
+      totalCollected +=
+        b.total_interest_collected +
+        b.total_principal_collected +
+        (b.total_penalty_collected || 0);
+    }
+
+    return {
+      weekday,
+      borrowerCount: dayFilteredBorrowers.length,
+      totalPrincipal,
+      totalInterestDue,
+      totalCollected,
+      dayTxs,
+      borrowerMap,
+    };
+  }, [activeDay, dayFilteredBorrowers, transactions]);
+
   const handleSaveBorrower = async (values: BorrowerFormValues) => {
     if (editingBorrower) {
       const updated = await updateBorrower(editingBorrower.id, values);
@@ -175,15 +257,19 @@ export default function HomePage() {
     } else {
       const created = await createBorrower(values);
       setBorrowers((prev) => [created, ...prev]);
-      showToast(`Saved ${created.name} permanently`);
+      const freshTxs = await fetchAllTransactions();
+      setTransactions(freshTxs);
+      const dayLabel = getWeekdayInfo(created.next_due_date).full;
+      showToast(`Saved ${created.name} (${dayLabel})`);
     }
   };
 
   const handleConfirmPayment = async (input: RecordPaymentInput) => {
-    const { borrower: updated } = await recordPayment(input);
+    const { borrower: updated, transaction } = await recordPayment(input);
     setBorrowers((prev) =>
       prev.map((item) => (item.id === updated.id ? updated : item))
     );
+    setTransactions((prev) => [transaction, ...prev]);
     showToast(
       updated.remaining_principal <= 0
         ? `${updated.name} account closed & archived!`
@@ -195,6 +281,9 @@ export default function HomePage() {
     try {
       await deleteBorrower(borrower.id);
       setBorrowers((prev) => prev.filter((item) => item.id !== borrower.id));
+      setTransactions((prev) =>
+        prev.filter((tx) => tx.borrower_id !== borrower.id)
+      );
       showToast(`Deleted ${borrower.name}`);
     } catch (err) {
       setError(
@@ -205,8 +294,8 @@ export default function HomePage() {
 
   const handleExportCSV = async () => {
     try {
-      const transactions = await fetchAllTransactions();
-      exportKhaataToCSV(borrowers, transactions);
+      const allTxs = await fetchAllTransactions();
+      exportKhaataToCSV(borrowers, allTxs);
       showToast("Downloaded CSV backup");
     } catch (err) {
       setError(
@@ -321,7 +410,123 @@ export default function HomePage() {
 
         <SummaryGrid summary={summary} />
 
-        {/* Filter Chips */}
+        {/* Monday to Sunday Collection Day Strip */}
+        <section
+          aria-label="Filter by collection day (Monday to Sunday)"
+          className="rounded-2xl border border-slate-200/80 bg-white p-3 shadow-card"
+        >
+          <div className="mb-2 flex items-center justify-between px-0.5">
+            <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+              <CalendarDays className="h-3.5 w-3.5 text-[#064E3B]" />
+              Day-Wise Khaata (Mon – Sun)
+            </span>
+            {activeDay !== "all" && (
+              <button
+                type="button"
+                onClick={() => setActiveDay("all")}
+                className="text-[11px] font-bold text-[#064E3B] hover:underline"
+              >
+                Show All Days
+              </button>
+            )}
+          </div>
+
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => setActiveDay("all")}
+              className={`inline-flex min-h-[36px] shrink-0 items-center rounded-xl px-3 text-xs font-bold transition ${
+                activeDay === "all"
+                  ? "bg-[#064E3B] text-white shadow-sm"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              All Days
+            </button>
+
+            {WEEKDAYS.map((day) => {
+              const isSelected = activeDay === day.key;
+              const isToday = todayWeekdayKey === day.key;
+              const count = dayCounts[day.key];
+              return (
+                <button
+                  key={day.key}
+                  type="button"
+                  onClick={() => setActiveDay(day.key)}
+                  className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl px-2.5 text-xs font-bold transition ${
+                    isSelected
+                      ? "bg-[#064E3B] text-white shadow-sm"
+                      : isToday
+                        ? "border border-emerald-300 bg-emerald-50 text-[#064E3B]"
+                        : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  <span>{day.short}</span>
+                  {count > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                        isSelected
+                          ? "bg-white/20 text-white"
+                          : "bg-slate-100 text-slate-700"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Selected Day Summary Banner */}
+        {selectedDayInfo && (
+          <section className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-extrabold text-[#064E3B]">
+                  {selectedDayInfo.weekday.full} Khaata (
+                  {selectedDayInfo.borrowerCount}{" "}
+                  {selectedDayInfo.borrowerCount === 1 ? "Person" : "Log"})
+                </h2>
+                <p className="text-[11px] font-medium text-emerald-900/80">
+                  Is din ke saare log aur unki payment history neeche hai
+                </p>
+              </div>
+              <span className="rounded-full bg-[#064E3B] px-2.5 py-1 text-[11px] font-bold text-white tabular-nums">
+                Due: {formatINR(selectedDayInfo.totalInterestDue)}
+              </span>
+            </div>
+            <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-xl bg-white/90 p-2.5 text-xs">
+              <div>
+                <p className="text-[10px] font-semibold uppercase text-slate-400">
+                  Baaki Mool
+                </p>
+                <p className="font-extrabold text-[#0F172A] tabular-nums">
+                  {formatINR(selectedDayInfo.totalPrincipal)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-semibold uppercase text-slate-400">
+                  {selectedDayInfo.weekday.short} Byaj
+                </p>
+                <p className="font-extrabold text-[#064E3B] tabular-nums">
+                  {formatINR(selectedDayInfo.totalInterestDue)}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-[10px] font-semibold uppercase text-slate-400">
+                  Collected
+                </p>
+                <p className="font-extrabold text-emerald-700 tabular-nums">
+                  {formatINR(selectedDayInfo.totalCollected)}
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Status Filter Chips */}
         <section aria-label="Filter borrowers">
           <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
             {filterTabs.map((tab) => {
@@ -358,7 +563,9 @@ export default function HomePage() {
           <section aria-label="Active borrowers" className="space-y-3">
             <div className="flex items-center justify-between px-0.5">
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Active Accounts — चालू खाते ({activeBorrowers.length})
+                {selectedDayInfo
+                  ? `${selectedDayInfo.weekday.full} Active (${activeBorrowers.length})`
+                  : `Active Accounts — चालू खाते (${activeBorrowers.length})`}
               </h2>
               <span className="text-[11px] font-medium text-slate-400">
                 Tap for ledger
@@ -379,12 +586,14 @@ export default function HomePage() {
                 <p className="text-sm font-bold text-[#0F172A]">
                   {borrowers.length === 0
                     ? "Your KhaataBook is ready for real records"
-                    : "No active borrowers match this filter"}
+                    : selectedDayInfo
+                      ? `No borrowers scheduled for ${selectedDayInfo.weekday.full}`
+                      : "No active borrowers match this filter"}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
                   {borrowers.length === 0
                     ? "Tap + Add Borrower to record your first loan with fixed extra or % interest."
-                    : "Try switching tabs or clearing your search."}
+                    : "Try selecting All Days or adding a borrower for this day."}
                 </p>
                 {borrowers.length === 0 && (
                   <button
@@ -410,6 +619,74 @@ export default function HomePage() {
                   onDelete={handleDeleteBorrower}
                 />
               ))
+            )}
+          </section>
+        )}
+
+        {/* Combined Payment History for Selected Day (e.g. All 10 Monday Borrowers' History) */}
+        {selectedDayInfo && selectedDayInfo.dayTxs.length > 0 && (
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
+            <button
+              type="button"
+              onClick={() => setShowDayHistory((v) => !v)}
+              className="flex w-full items-center justify-between text-left"
+            >
+              <span className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#064E3B]">
+                <History className="h-4 w-4 text-[#10B981]" />
+                {selectedDayInfo.weekday.full} Payment History (
+                {selectedDayInfo.dayTxs.length})
+              </span>
+              {showDayHistory ? (
+                <ChevronUp className="h-4 w-4 text-slate-500" />
+              ) : (
+                <ChevronDown className="h-4 w-4 text-slate-500" />
+              )}
+            </button>
+
+            {showDayHistory && (
+              <div className="mt-3 space-y-2">
+                {selectedDayInfo.dayTxs.slice(0, 30).map((tx) => {
+                  const person = selectedDayInfo.borrowerMap.get(
+                    tx.borrower_id
+                  );
+                  const isDisb = tx.type === "disbursement";
+                  const label = isDisb
+                    ? "Loan Given"
+                    : tx.type === "both"
+                      ? "Int + Principal"
+                      : tx.type === "principal"
+                        ? "Principal"
+                        : "Interest";
+                  return (
+                    <Link
+                      key={tx.id}
+                      href={`/borrowers/${tx.borrower_id}`}
+                      className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2.5 transition hover:bg-slate-100"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-[#0F172A]">
+                          {person?.name || "Borrower"} •{" "}
+                          <span className="font-semibold text-slate-500">
+                            {label}
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {formatShortDate(tx.payment_date)}
+                          {tx.notes ? ` • ${tx.notes}` : ""}
+                        </p>
+                      </div>
+                      <span
+                        className={`ml-2 shrink-0 text-xs font-extrabold tabular-nums ${
+                          isDisb ? "text-slate-700" : "text-[#064E3B]"
+                        }`}
+                      >
+                        {isDisb ? "" : "+"}
+                        {formatINR(tx.amount)}
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
             )}
           </section>
         )}

@@ -5,7 +5,10 @@ import {
   addFrequencyToDate,
   calculateRecurringInterestFromValues,
   formatINR,
+  getNextDateForWeekday,
   getTodayISO,
+  getWeekdayInfo,
+  WEEKDAYS,
 } from "@/lib/calculations";
 import {
   Borrower,
@@ -113,6 +116,13 @@ export function BorrowerFormModal({
     if (!dueDateManuallyEdited && startDate) {
       setNextDueDate(addFrequencyToDate(startDate, freq));
     }
+  };
+
+  const selectedWeekday = getWeekdayInfo(nextDueDate);
+
+  const handleSelectWeekday = (dayIndex: number) => {
+    setDueDateManuallyEdited(true);
+    setNextDueDate(getNextDateForWeekday(dayIndex, startDate || today));
   };
 
   const handleAutoSyncDueDate = () => {
@@ -433,6 +443,37 @@ export function BorrowerFormModal({
                     )}).`
                   : "Agar late penalty rakhni ho toh ₹50, ₹60 ya ₹100 select karein."}
               </p>
+            </div>
+
+            {/* Collection Day Quick Picker (Mon - Sun) */}
+            <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                  Collection Day (किस दिन वसूली)
+                </span>
+                <span className="text-[11px] font-bold text-[#064E3B]">
+                  {selectedWeekday.full}
+                </span>
+              </div>
+              <div className="grid grid-cols-7 gap-1">
+                {WEEKDAYS.map((day) => {
+                  const isActive = selectedWeekday.key === day.key;
+                  return (
+                    <button
+                      key={day.key}
+                      type="button"
+                      onClick={() => handleSelectWeekday(day.dayIndex)}
+                      className={`min-h-[36px] rounded-lg text-[11px] font-bold transition ${
+                        isActive
+                          ? "bg-[#064E3B] text-white shadow-sm"
+                          : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      {day.short}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Dates */}

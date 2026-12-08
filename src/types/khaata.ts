@@ -13,6 +13,8 @@ export type BorrowerStatus =
   | "upcoming"
   | "overdue";
 export type FilterTab = "all" | "due_today" | "overdue" | "paid" | "settled";
+export type WeekdayKey = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+export type DayFilter = "all" | WeekdayKey;
 
 export interface Borrower {
   id: string;

@@ -5,7 +5,47 @@ import {
   DashboardSummary,
   InterestType,
   Transaction,
+  WeekdayKey,
 } from "@/types/khaata";
+
+export interface WeekdayOption {
+  key: WeekdayKey;
+  short: string;
+  full: string;
+  dayIndex: number; // 0 = Sun, 1 = Mon ... 6 = Sat
+}
+
+export const WEEKDAYS: WeekdayOption[] = [
+  { key: "mon", short: "Mon", full: "Monday", dayIndex: 1 },
+  { key: "tue", short: "Tue", full: "Tuesday", dayIndex: 2 },
+  { key: "wed", short: "Wed", full: "Wednesday", dayIndex: 3 },
+  { key: "thu", short: "Thu", full: "Thursday", dayIndex: 4 },
+  { key: "fri", short: "Fri", full: "Friday", dayIndex: 5 },
+  { key: "sat", short: "Sat", full: "Saturday", dayIndex: 6 },
+  { key: "sun", short: "Sun", full: "Sunday", dayIndex: 0 },
+];
+
+export function getWeekdayInfo(dateStr: string | null | undefined): WeekdayOption {
+  if (!dateStr) return WEEKDAYS[0];
+  const idx = parseISODate(dateStr).getDay();
+  return WEEKDAYS.find((w) => w.dayIndex === idx) || WEEKDAYS[0];
+}
+
+export function getWeekdayKey(dateStr: string | null | undefined): WeekdayKey {
+  return getWeekdayInfo(dateStr).key;
+}
+
+export function getNextDateForWeekday(
+  targetDayIndex: number,
+  fromISO: string = getTodayISO()
+): string {
+  const base = parseISODate(fromISO);
+  const currentDay = base.getDay();
+  let diff = (targetDayIndex - currentDay + 7) % 7;
+  if (diff === 0) diff = 7;
+  base.setDate(base.getDate() + diff);
+  return toISODate(base);
+}
 
 export function getTodayISO(): string {
   const now = new Date();

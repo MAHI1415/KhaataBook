@@ -10,6 +10,7 @@ import {
   formatShortDate,
   getBorrowerBadgeInfo,
   getOverdueDays,
+  getWeekdayInfo,
 } from "@/lib/calculations";
 import { Borrower } from "@/types/khaata";
 import {
@@ -42,6 +43,7 @@ export function BorrowerCard({
   const recurringInterest = calculateBorrowerRecurringInterest(borrower);
   const accruedPenalty = calculateAccruedPenalty(borrower, todayISO);
   const lateDays = getOverdueDays(borrower, todayISO);
+  const dueDay = getWeekdayInfo(borrower.next_due_date);
   const whatsappUrl = buildWhatsAppReminderUrl(borrower, todayISO);
   const isSettled = borrower.remaining_principal <= 0;
 
@@ -111,6 +113,11 @@ export function BorrowerCard({
                 <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
                   {borrower.frequency}
                 </span>
+                {!isSettled && (
+                  <span className="shrink-0 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-[#064E3B]">
+                    {dueDay.short}
+                  </span>
+                )}
               </div>
               <p className="mt-0.5 truncate text-xs font-medium text-slate-500 tabular-nums">
                 {borrower.phone}
@@ -181,7 +188,7 @@ export function BorrowerCard({
             </div>
             <div className="text-right">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Next Due
+                Next Due ({dueDay.short})
               </p>
               <p className="mt-0.5 text-sm font-bold text-slate-700 tabular-nums">
                 {formatShortDate(borrower.next_due_date)}
