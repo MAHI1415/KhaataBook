@@ -1,0 +1,429 @@
+import {
+  Borrower,
+  BorrowerStatus,
+  CollectionFrequency,
+  DashboardSummary,
+  InterestType,
+  Transaction,
+} from "@/types/khaata";
+
+export function getTodayISO(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function parseISODate(dateStr: string): Date {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0, 0);
+}
+
+export function toISODate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function addDaysToISO(dateStr: string, days: number): string {
+  const d = parseISODate(dateStr);
+  d.setDate(d.getDate() + days);
+  return toISODate(d);
+}
+
+export function addFrequencyToDate(
+  dateStr: string,
+  frequency: CollectionFrequency
+): string {
+  if (!dateStr) return getTodayISO();
+  const d = parseISODate(dateStr);
+  if (frequency === "weekly") {
+    d.setDate(d.getDate() + 7);
+    return toISODate(d);
+  }
+  const originalDay = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + 1);
+  const daysInTargetMonth = new Date(
+    d.getFullYear(),
+    d.getMonth() + 1,
+    0
+  ).getDate();
+  d.setDate(Math.min(originalDay, daysInTargetMonth));
+  return toISODate(d);
+}
+
+export function daysBetween(fromISO: string, toISO: string): number {
+  const a = parseISODate(fromISO);
+  const b = parseISODate(toISO);
+  const msPerDay = 1000 * 60 * 60 * 24;
+  return Math.round((b.getTime() - a.getTime()) / msPerDay);
+}
+
+export function calculateRecurringInterestFromValues(params: {
+  principal: number;
+  interestType: InterestType;
+  interestRate: number;
+  fixedInterestAmount: number;
+}): number {
+  const { principal, interestType, interestRate, fixedInterestAmount } = params;
+  if (principal <= 0) return 0;
+  if (interestType === "fixed") {
+    return Math.max(0, Math.round(fixedInterestAmount * 100) / 100);
+  }
+  const raw = (principal * Math.max(0, interestRate)) / 100;
+  return Math.round(raw * 100) / 100;
+}
+
+export function calculateBorrowerRecurringInterest(borrower: Borrower): number {
+  return calculateRecurringInterestFromValues({
+    principal: borrower.remaining_principal,
+    interestType: borrower.interest_type,
+    interestRate: borrower.interest_rate,
+    fixedInterestAmount: borrower.fixed_interest_amount,
+  });
+}
+
+export function getOverdueDays(
+  borrower: Borrower,
+  todayISO: string = getTodayISO()
+): number {
+  if (borrower.remaining_principal <= 0) return 0;
+  if (borrower.next_due_date >= todayISO) return 0;
+  return Math.max(0, daysBetween(borrower.next_due_date, todayISO));
+}
+
+export function calculateAccruedPenalty(
+  borrower: Borrower,
+  todayISO: string = getTodayISO()
+): number {
+  const lateDays = getOverdueDays(borrower, todayISO);
+  if (lateDays <= 0) return 0;
+  const perDay = Math.max(0, Number(borrower.daily_penalty_amount) || 0);
+  return Math.round(lateDays * perDay * 100) / 100;
+}
+
+export function getBorrowerStatus(
+  borrower: Borrower,
+  todayISO: string = getTodayISO()
+): BorrowerStatus {
+  if (borrower.remaining_principal <= 0) {
+    return "settled";
+  }
+  if (borrower.next_due_date < todayISO) {
+    return "overdue";
+  }
+  if (borrower.next_due_date === todayISO) {
+    return "due_today";
+  }
+  if (borrower.last_payment_date) {
+    return "paid";
+  }
+  return "upcoming";
+}
+
+export interface StatusBadgeInfo {
+  label: string;
+  detail: string;
+  tone: "emerald" | "amber" | "red" | "slate";
+}
+
+export function getBorrowerBadgeInfo(
+  borrower: Borrower,
+  todayISO: string = getTodayISO()
+): StatusBadgeInfo {
+  if (borrower.remaining_principal <= 0) {
+    return {
+      label: "✓ Closed",
+      detail: "Hisaab Chukta",
+      tone: "slate",
+    };
+  }
+  const status = getBorrowerStatus(borrower, todayISO);
+  const diff = daysBetween(todayISO, borrower.next_due_date);
+
+  if (status === "overdue") {
+    const lateDays = Math.abs(diff);
+    return {
+      label: "Overdue",
+      detail: `${lateDays}d late`,
+      tone: "red",
+    };
+  }
+  if (status === "due_today") {
+    return {
+      label: "Due Today",
+      detail: "Aaj lena hai",
+      tone: "amber",
+    };
+  }
+  if (status === "paid") {
+    return {
+      label: "✓ Paid",
+      detail: `Next in ${diff}d`,
+      tone: "emerald",
+    };
+  }
+  return {
+    label: "Pending",
+    detail: `Due in ${diff}d`,
+    tone: "amber",
+  };
+}
+
+export function formatINR(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  const hasDecimals = Math.abs(safe % 1) > 0.001;
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(safe);
+}
+
+export function formatShortDate(dateStr: string | null | undefined): string {
+  if (!dateStr) return "—";
+  const d = parseISODate(dateStr);
+  return d.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+export function normalizePhoneForWhatsApp(phone: string): string {
+  const digits = phone.replace(/[^\d]/g, "");
+  if (digits.length === 10) {
+    return `91${digits}`;
+  }
+  return digits;
+}
+
+export function buildWhatsAppReminderUrl(
+  borrower: Borrower,
+  todayISO: string = getTodayISO()
+): string {
+  const phone = normalizePhoneForWhatsApp(borrower.phone);
+  const dueAmount = calculateBorrowerRecurringInterest(borrower);
+  const penalty = calculateAccruedPenalty(borrower, todayISO);
+  const lateDays = getOverdueDays(borrower, todayISO);
+  const freqLabel = borrower.frequency === "weekly" ? "weekly" : "monthly";
+
+  let dueText: string;
+  if (borrower.remaining_principal <= 0) {
+    dueText = "your account is fully settled";
+  } else if (penalty > 0) {
+    dueText = `your ${freqLabel} installment of ${formatINR(
+      dueAmount
+    )} was due on ${formatShortDate(
+      borrower.next_due_date
+    )} (${lateDays} days late). With ${formatINR(
+      penalty
+    )} late penalty, total due is ${formatINR(dueAmount + penalty)}`;
+  } else {
+    dueText = `your ${freqLabel} installment of ${formatINR(
+      dueAmount
+    )} (on principal ${formatINR(
+      borrower.remaining_principal
+    )}) is due on ${formatShortDate(borrower.next_due_date)}`;
+  }
+
+  const message = `Namaste ${borrower.name} ji, gentle reminder that ${dueText}. Please share confirmation once paid. Thank you!`;
+  return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+}
+
+export function calculateDashboardSummary(
+  borrowers: Borrower[],
+  todayISO: string = getTodayISO()
+): DashboardSummary {
+  let totalPrincipalLent = 0;
+  let totalRemainingPrincipal = 0;
+  let expectedMonthlyInterest = 0;
+  let expectedWeeklyInterest = 0;
+  let totalInterestCollected = 0;
+  let totalPrincipalCollected = 0;
+  let totalPenaltyCollected = 0;
+  let pendingDuesAmount = 0;
+  let pendingPenaltyAmount = 0;
+  let pendingDuesCount = 0;
+  let overdueCount = 0;
+  let dueTodayCount = 0;
+  let activeCount = 0;
+  let settledCount = 0;
+
+  for (const b of borrowers) {
+    totalPrincipalLent += b.principal_amount;
+    totalRemainingPrincipal += b.remaining_principal;
+    totalInterestCollected += b.total_interest_collected;
+    totalPrincipalCollected += b.total_principal_collected;
+    totalPenaltyCollected += b.total_penalty_collected || 0;
+
+    if (b.remaining_principal > 0) {
+      activeCount += 1;
+      const recurring = calculateBorrowerRecurringInterest(b);
+      if (b.frequency === "monthly") {
+        expectedMonthlyInterest += recurring;
+      } else {
+        expectedWeeklyInterest += recurring;
+      }
+
+      const status = getBorrowerStatus(b, todayISO);
+      if (status === "overdue") {
+        const penalty = calculateAccruedPenalty(b, todayISO);
+        overdueCount += 1;
+        pendingDuesCount += 1;
+        pendingPenaltyAmount += penalty;
+        pendingDuesAmount += recurring + penalty;
+      } else if (status === "due_today") {
+        dueTodayCount += 1;
+        pendingDuesCount += 1;
+        pendingDuesAmount += recurring;
+      }
+    } else {
+      settledCount += 1;
+    }
+  }
+
+  return {
+    totalPrincipalLent,
+    totalRemainingPrincipal,
+    expectedMonthlyInterest,
+    expectedWeeklyInterest,
+    totalExpectedInterestNormalizedMonthly:
+      expectedMonthlyInterest + expectedWeeklyInterest * 4,
+    totalCollectedSoFar:
+      totalInterestCollected + totalPrincipalCollected + totalPenaltyCollected,
+    totalInterestCollected,
+    totalPrincipalCollected,
+    totalPenaltyCollected,
+    pendingDuesAmount,
+    pendingPenaltyAmount,
+    pendingDuesCount,
+    overdueCount,
+    dueTodayCount,
+    activeCount,
+    settledCount,
+  };
+}
+
+function csvCell(value: string | number | null | undefined): string {
+  const str = value === null || value === undefined ? "" : String(value);
+  const escaped = str.replace(/"/g, '""');
+  return `"${escaped}"`;
+}
+
+export function exportKhaataToCSV(
+  borrowers: Borrower[],
+  transactions: Transaction[]
+): void {
+  const todayISO = getTodayISO();
+  const lines: string[] = [];
+
+  lines.push("BORROWERS SUMMARY");
+  lines.push(
+    [
+      "Name",
+      "Phone",
+      "Status",
+      "Frequency",
+      "Original Principal (INR)",
+      "Remaining Principal (INR)",
+      "Interest Type",
+      "Rate (%)",
+      "Recurring Interest (INR)",
+      "Daily Late Penalty (INR/day)",
+      "Current Accrued Penalty (INR)",
+      "Total Interest Collected (INR)",
+      "Total Principal Collected (INR)",
+      "Total Penalty Collected (INR)",
+      "Start Date",
+      "Next Due Date",
+      "Last Payment Date",
+      "Notes",
+    ]
+      .map(csvCell)
+      .join(",")
+  );
+
+  for (const b of borrowers) {
+    const badge = getBorrowerBadgeInfo(b, todayISO);
+    const recurring = calculateBorrowerRecurringInterest(b);
+    const penalty = calculateAccruedPenalty(b, todayISO);
+    lines.push(
+      [
+        b.name,
+        b.phone,
+        `${badge.label} (${badge.detail})`,
+        b.frequency,
+        b.principal_amount,
+        b.remaining_principal,
+        b.interest_type,
+        b.interest_type === "rate" ? b.interest_rate : "",
+        recurring,
+        b.daily_penalty_amount || 0,
+        penalty,
+        b.total_interest_collected,
+        b.total_principal_collected,
+        b.total_penalty_collected || 0,
+        b.start_date,
+        b.next_due_date,
+        b.last_payment_date || "",
+        b.notes,
+      ]
+        .map(csvCell)
+        .join(",")
+    );
+  }
+
+  lines.push("");
+  lines.push("PAYMENT & TRANSACTION HISTORY");
+  lines.push(
+    [
+      "Payment Date",
+      "Borrower Name",
+      "Type",
+      "Total Amount (INR)",
+      "Interest Portion (INR)",
+      "Principal Portion (INR)",
+      "Penalty Portion (INR)",
+      "Notes",
+    ]
+      .map(csvCell)
+      .join(",")
+  );
+
+  const borrowerMap = new Map(borrowers.map((b) => [b.id, b.name]));
+  const sortedTx = [...transactions].sort((a, b) =>
+    b.payment_date.localeCompare(a.payment_date)
+  );
+  for (const tx of sortedTx) {
+    lines.push(
+      [
+        tx.payment_date,
+        borrowerMap.get(tx.borrower_id) || tx.borrower_id,
+        tx.type,
+        tx.amount,
+        tx.interest_amount,
+        tx.principal_amount,
+        tx.penalty_amount || 0,
+        tx.notes,
+      ]
+        .map(csvCell)
+        .join(",")
+    );
+  }
+
+  const csvContent = "\uFEFF" + lines.join("\r\n");
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `khaata-book-${todayISO}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
