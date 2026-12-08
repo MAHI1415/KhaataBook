@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import {
   buildWhatsAppReminderUrl,
@@ -18,19 +19,25 @@ import {
   MessageCircle,
   Phone,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
 
 interface BorrowerCardProps {
   borrower: Borrower;
   todayISO: string;
   onQuickCollect: (borrower: Borrower) => void;
+  onDelete: (borrower: Borrower) => Promise<void>;
 }
 
 export function BorrowerCard({
   borrower,
   todayISO,
   onQuickCollect,
+  onDelete,
 }: BorrowerCardProps) {
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
   const badge = getBorrowerBadgeInfo(borrower, todayISO);
   const recurringInterest = calculateBorrowerRecurringInterest(borrower);
   const accruedPenalty = calculateAccruedPenalty(borrower, todayISO);
@@ -62,6 +69,16 @@ export function BorrowerCard({
 
   const totalProfitEarned =
     borrower.total_interest_collected + (borrower.total_penalty_collected || 0);
+
+  const handleConfirmDelete = async () => {
+    try {
+      setDeleting(true);
+      await onDelete(borrower);
+    } finally {
+      setDeleting(false);
+      setConfirmingDelete(false);
+    }
+  };
 
   return (
     <article
@@ -173,7 +190,6 @@ export function BorrowerCard({
           </div>
         )}
 
-        {/* Automatic Overdue Penalty Banner */}
         {accruedPenalty > 0 && (
           <div className="mt-2.5 flex items-center justify-between rounded-xl border border-rose-200/80 bg-rose-50 px-3 py-2 text-xs">
             <span className="flex items-center gap-1.5 font-bold text-rose-700">
@@ -181,55 +197,92 @@ export function BorrowerCard({
               {lateDays}d Late Penalty ({formatINR(borrower.daily_penalty_amount)}/d)
             </span>
             <span className="font-extrabold text-rose-800 tabular-nums">
-              +{formatINR(accruedPenalty)} (Due {formatINR(recurringInterest + accruedPenalty)})
+              +{formatINR(accruedPenalty)} (Due{" "}
+              {formatINR(recurringInterest + accruedPenalty)})
             </span>
           </div>
         )}
       </Link>
 
-      {/* Thumb-friendly Quick Action Row */}
-      <div className="mt-3 flex items-center gap-2">
-        <a
-          href={`tel:${borrower.phone}`}
-          aria-label={`Call ${borrower.name}`}
-          className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 active:scale-[0.98]"
-        >
-          <Phone className="h-3.5 w-3.5 text-slate-500" />
-          Call
-        </a>
-
-        {!isSettled && (
+      {/* Inline Delete Confirmation */}
+      {confirmingDelete ? (
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2">
+          <span className="text-xs font-bold text-rose-800">
+            Delete {borrower.name}?
+          </span>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setConfirmingDelete(false)}
+              className="min-h-[34px] rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleConfirmDelete}
+              className="min-h-[34px] rounded-lg bg-rose-600 px-3 text-xs font-bold text-white disabled:opacity-60"
+            >
+              {deleting ? "Deleting..." : "Yes, Delete"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-3 flex items-center gap-2">
           <a
-            href={whatsappUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`Send WhatsApp reminder to ${borrower.name}`}
-            className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 text-xs font-semibold text-[#064E3B] transition hover:bg-emerald-100/70 active:scale-[0.98]"
+            href={`tel:${borrower.phone}`}
+            aria-label={`Call ${borrower.name}`}
+            className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 active:scale-[0.98]"
           >
-            <MessageCircle className="h-3.5 w-3.5 text-[#10B981]" />
-            Remind
+            <Phone className="h-3.5 w-3.5 text-slate-500" />
+            Call
           </a>
-        )}
 
-        {!isSettled ? (
+          {!isSettled && (
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Send WhatsApp reminder to ${borrower.name}`}
+              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 text-xs font-semibold text-[#064E3B] transition hover:bg-emerald-100/70 active:scale-[0.98]"
+            >
+              <MessageCircle className="h-3.5 w-3.5 text-[#10B981]" />
+              Remind
+            </a>
+          )}
+
+          {!isSettled ? (
+            <button
+              type="button"
+              onClick={() => onQuickCollect(borrower)}
+              className="inline-flex min-h-[40px] flex-[1.2] items-center justify-center gap-1.5 rounded-xl bg-[#064E3B] px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-[#047857] active:scale-[0.98]"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
+              Collect
+            </button>
+          ) : (
+            <Link
+              href={`/borrowers/${borrower.id}`}
+              className="inline-flex min-h-[40px] flex-[1.4] items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-[#064E3B] transition hover:bg-emerald-50"
+            >
+              Full Record
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Link>
+          )}
+
           <button
             type="button"
-            onClick={() => onQuickCollect(borrower)}
-            className="inline-flex min-h-[40px] flex-[1.3] items-center justify-center gap-1.5 rounded-xl bg-[#064E3B] px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-[#047857] active:scale-[0.98]"
+            onClick={() => setConfirmingDelete(true)}
+            title={`Delete ${borrower.name}`}
+            aria-label={`Delete ${borrower.name}`}
+            className="inline-flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-rose-50/80 text-rose-600 transition hover:bg-rose-100 active:scale-[0.96]"
           >
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
-            Collect
+            <Trash2 className="h-4 w-4" />
           </button>
-        ) : (
-          <Link
-            href={`/borrowers/${borrower.id}`}
-            className="inline-flex min-h-[40px] flex-[1.6] items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-[#064E3B] transition hover:bg-emerald-50"
-          >
-            View Full Record
-            <ChevronRight className="h-3.5 w-3.5" />
-          </Link>
-        )}
-      </div>
+        </div>
+      )}
     </article>
   );
 }

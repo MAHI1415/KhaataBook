@@ -15,6 +15,7 @@ import {
 } from "@/lib/calculations";
 import {
   createBorrower,
+  deleteBorrower,
   fetchAllTransactions,
   fetchBorrowers,
   recordPayment,
@@ -188,6 +189,18 @@ export default function HomePage() {
         ? `${updated.name} account closed & archived!`
         : `Payment recorded for ${updated.name}`
     );
+  };
+
+  const handleDeleteBorrower = async (borrower: Borrower) => {
+    try {
+      await deleteBorrower(borrower.id);
+      setBorrowers((prev) => prev.filter((item) => item.id !== borrower.id));
+      showToast(`Deleted ${borrower.name}`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to delete borrower."
+      );
+    }
   };
 
   const handleExportCSV = async () => {
@@ -394,6 +407,7 @@ export default function HomePage() {
                   borrower={borrower}
                   todayISO={todayISO}
                   onQuickCollect={(b) => setCollectingBorrower(b)}
+                  onDelete={handleDeleteBorrower}
                 />
               ))
             )}
@@ -442,6 +456,7 @@ export default function HomePage() {
                     borrower={borrower}
                     todayISO={todayISO}
                     onQuickCollect={(b) => setCollectingBorrower(b)}
+                    onDelete={handleDeleteBorrower}
                   />
                 ))
               ))}

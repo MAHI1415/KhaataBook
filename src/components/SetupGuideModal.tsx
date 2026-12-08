@@ -67,45 +67,45 @@ export function SetupGuideModal({ isOpen, onClose }: SetupGuideModalProps) {
               <p className="font-bold">Permanent Record Protection</p>
               <p className="mt-0.5 text-emerald-900/80">
                 Aapke saare active aur settled (चुकता) khaaton ka record hamesha
-                save rehta hai. Koi auto-reset ya bulk wipe option nahi hai.
+                save rehta hai. Kisi bhi ek person ko hatana ho toh card par
+                delete icon se safely delete kar sakte hain.
               </p>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
-            <p className="font-bold text-[#0F172A]">
-              Supabase + Vercel Live Setup (3 Steps):
-            </p>
-            <ol className="mt-2 list-decimal space-y-1.5 pl-4">
-              <li>
-                <span className="font-semibold text-[#064E3B]">
-                  supabase.com
-                </span>{" "}
-                par free project banayein → <strong>SQL Editor</strong> mein{" "}
-                <code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px] font-semibold text-[#0F172A]">
-                  supabase/schema.sql
-                </code>{" "}
-                run karein.
-              </li>
-              <li>
-                <strong>Project Settings → API</strong> se{" "}
-                <strong>Project URL</strong> aur{" "}
-                <strong>anon public key</strong> copy karein.
-              </li>
-              <li>
-                <strong>Vercel → Environment Variables</strong> (aur local{" "}
-                <code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px] font-semibold text-[#0F172A]">
-                  .env.local
-                </code>
-                ) mein paste karein:
-                <div className="mt-1.5 rounded-lg bg-slate-900 p-2.5 font-mono text-[11px] text-emerald-300">
-                  NEXT_PUBLIC_SUPABASE_URL=...
-                  <br />
-                  NEXT_PUBLIC_SUPABASE_ANON_KEY=...
-                </div>
-              </li>
-            </ol>
-          </div>
+          {!isSupabaseConfigured && (
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
+              <p className="font-bold text-[#0F172A]">
+                Supabase + Vercel Live Setup (3 Steps):
+              </p>
+              <ol className="mt-2 list-decimal space-y-1.5 pl-4">
+                <li>
+                  <span className="font-semibold text-[#064E3B]">
+                    supabase.com
+                  </span>{" "}
+                  par free project banayein → <strong>SQL Editor</strong> mein{" "}
+                  <code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px] font-semibold text-[#0F172A]">
+                    supabase/schema.sql
+                  </code>{" "}
+                  run karein.
+                </li>
+                <li>
+                  <strong>Project Settings → API</strong> se{" "}
+                  <strong>Project URL</strong> aur{" "}
+                  <strong>anon public key</strong> copy karein.
+                </li>
+                <li>
+                  <strong>Vercel → Environment Variables</strong> mein paste
+                  karein:
+                  <div className="mt-1.5 rounded-lg bg-slate-900 p-2.5 font-mono text-[11px] text-emerald-300">
+                    NEXT_PUBLIC_SUPABASE_URL=...
+                    <br />
+                    NEXT_PUBLIC_SUPABASE_ANON_KEY=...
+                  </div>
+                </li>
+              </ol>
+            </div>
+          )}
         </div>
       </div>
     </div>
