@@ -1,15 +1,34 @@
 "use client";
 
+import { useState } from "react";
+import { DEFAULT_COLLECTOR_NAME } from "@/lib/calculations";
 import { isSupabaseConfigured } from "@/lib/supabase";
-import { Cloud, Database, ShieldCheck, X } from "lucide-react";
+import { Cloud, Database, ShieldCheck, UserCheck, X } from "lucide-react";
 
 interface SetupGuideModalProps {
   isOpen: boolean;
+  collectorName: string;
+  onSaveCollectorName: (name: string) => void;
   onClose: () => void;
 }
 
-export function SetupGuideModal({ isOpen, onClose }: SetupGuideModalProps) {
+export function SetupGuideModal({
+  isOpen,
+  collectorName,
+  onSaveCollectorName,
+  onClose,
+}: SetupGuideModalProps) {
+  const [nameInput, setNameInput] = useState(
+    collectorName || DEFAULT_COLLECTOR_NAME
+  );
+
   if (!isOpen) return null;
+
+  const handleSaveName = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSaveCollectorName(nameInput.trim() || DEFAULT_COLLECTOR_NAME);
+    onClose();
+  };
 
   return (
     <div
@@ -61,6 +80,35 @@ export function SetupGuideModal({ isOpen, onClose }: SetupGuideModalProps) {
         </div>
 
         <div className="space-y-4 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-slate-600">
+          {/* Collection Boy Setting */}
+          <form
+            onSubmit={handleSaveName}
+            className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5"
+          >
+            <label className="flex items-center gap-1.5 font-bold text-[#0F172A]">
+              <UserCheck className="h-4 w-4 text-[#064E3B]" />
+              Collection Boy Name (WhatsApp Message में नाम)
+            </label>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              हर हिंदी WhatsApp रिमाइंडर में यही नाम जाएगा:
+            </p>
+            <div className="mt-2.5 flex gap-2">
+              <input
+                type="text"
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                placeholder={DEFAULT_COLLECTOR_NAME}
+                className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-[#0F172A] outline-none focus:border-[#064E3B]"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-[#064E3B] px-4 text-xs font-bold text-white hover:bg-[#047857]"
+              >
+                Save
+              </button>
+            </div>
+          </form>
+
           <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-[#064E3B]">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#10B981]" />
             <div>

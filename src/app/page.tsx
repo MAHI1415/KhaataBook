@@ -12,6 +12,7 @@ import { SummaryGrid } from "@/components/SummaryGrid";
 import {
   calculateDailyForecasts,
   calculateDashboardSummary,
+  DEFAULT_COLLECTOR_NAME,
   exportKhaataToCSV,
   formatINR,
   formatShortDate,
@@ -87,6 +88,23 @@ export default function HomePage() {
     null
   );
   const [isSetupOpen, setIsSetupOpen] = useState(false);
+  const [collectorName, setCollectorName] = useState(DEFAULT_COLLECTOR_NAME);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem("khaata_collector_name");
+      if (saved && saved.trim()) setCollectorName(saved.trim());
+    }
+  }, []);
+
+  const handleSaveCollectorName = (name: string) => {
+    const clean = name.trim() || DEFAULT_COLLECTOR_NAME;
+    setCollectorName(clean);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("khaata_collector_name", clean);
+    }
+    showToast(`Collector set to ${clean}`);
+  };
 
   const todayISO = getTodayISO();
   const todayWeekdayKey = getWeekdayKey(todayISO);
@@ -327,7 +345,7 @@ export default function HomePage() {
                   KhaataBook
                 </h1>
                 <p className="text-[11px] font-medium text-slate-500">
-                  Hisab-Kitab &amp; Collection
+                  कलेक्शन: <span className="font-bold text-[#064E3B]">{collectorName}</span>
                 </p>
               </div>
             </div>
@@ -661,6 +679,7 @@ export default function HomePage() {
             }
             transactions={transactions}
             todayISO={todayISO}
+            collectorName={collectorName}
             title={
               selectedDayInfo
                 ? `${selectedDayInfo.weekday.full} Register Sheet`
@@ -727,6 +746,7 @@ export default function HomePage() {
                   key={borrower.id}
                   borrower={borrower}
                   todayISO={todayISO}
+                  collectorName={collectorName}
                   onQuickCollect={(b) => setCollectingBorrower(b)}
                   onDelete={handleDeleteBorrower}
                 />
@@ -851,6 +871,7 @@ export default function HomePage() {
                     key={borrower.id}
                     borrower={borrower}
                     todayISO={todayISO}
+                    collectorName={collectorName}
                     onQuickCollect={(b) => setCollectingBorrower(b)}
                     onDelete={handleDeleteBorrower}
                   />
@@ -897,6 +918,8 @@ export default function HomePage() {
 
       <SetupGuideModal
         isOpen={isSetupOpen}
+        collectorName={collectorName}
+        onSaveCollectorName={handleSaveCollectorName}
         onClose={() => setIsSetupOpen(false)}
       />
     </div>

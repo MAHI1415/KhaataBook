@@ -10,6 +10,7 @@ import {
   getBorrowerCycleBreakdown,
   getOverdueDays,
   getWeekdayInfo,
+  normalizePhoneForTel,
   parseKistPlan,
   stripKistTag,
 } from "@/lib/calculations";
@@ -27,6 +28,7 @@ import {
 interface BorrowerCardProps {
   borrower: Borrower;
   todayISO: string;
+  collectorName?: string;
   onQuickCollect: (borrower: Borrower) => void;
   onDelete: (borrower: Borrower) => Promise<void>;
 }
@@ -34,6 +36,7 @@ interface BorrowerCardProps {
 export function BorrowerCard({
   borrower,
   todayISO,
+  collectorName,
   onQuickCollect,
   onDelete,
 }: BorrowerCardProps) {
@@ -46,7 +49,12 @@ export function BorrowerCard({
   const lateDays = getOverdueDays(borrower, todayISO);
   const dueDay = getWeekdayInfo(borrower.next_due_date);
   const cleanNotes = stripKistTag(borrower.notes);
-  const whatsappUrl = buildWhatsAppReminderUrl(borrower, todayISO);
+  const telHref = normalizePhoneForTel(borrower.phone);
+  const whatsappUrl = buildWhatsAppReminderUrl(
+    borrower,
+    todayISO,
+    collectorName
+  );
   const isSettled = borrower.remaining_principal <= 0;
 
   const badgeStyles = {
@@ -265,9 +273,9 @@ export function BorrowerCard({
         </div>
       ) : (
         <div className="mt-3 flex items-center gap-2">
-          {borrower.phone && (
+          {telHref && (
             <a
-              href={`tel:${borrower.phone}`}
+              href={`tel:${telHref}`}
               aria-label={`Call ${borrower.name}`}
               className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 active:scale-[0.98]"
             >
@@ -276,16 +284,16 @@ export function BorrowerCard({
             </a>
           )}
 
-          {!isSettled && borrower.phone && (
+          {telHref && (
             <a
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={`Send WhatsApp reminder to ${borrower.name}`}
+              aria-label={`Send WhatsApp message in Hindi to ${borrower.name}`}
               className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 text-xs font-semibold text-[#064E3B] transition hover:bg-emerald-100/70 active:scale-[0.98]"
             >
               <MessageCircle className="h-3.5 w-3.5 text-[#10B981]" />
-              Remind
+              WhatsApp
             </a>
           )}
 

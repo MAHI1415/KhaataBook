@@ -2,17 +2,21 @@
 
 import Link from "next/link";
 import {
+  buildWhatsAppReminderUrl,
   formatINR,
   getBorrowerBadgeInfo,
+  normalizePhoneForTel,
   parseKistPlan,
   parseISODate,
 } from "@/lib/calculations";
 import { Borrower, Transaction } from "@/types/khaata";
+import { MessageCircle, Phone } from "lucide-react";
 
 interface RegisterTableProps {
   borrowers: Borrower[];
   transactions: Transaction[];
   todayISO: string;
+  collectorName?: string;
   title: string;
   onQuickCollect: (borrower: Borrower) => void;
 }
@@ -29,6 +33,7 @@ export function RegisterTable({
   borrowers,
   transactions,
   todayISO,
+  collectorName,
   title,
   onQuickCollect,
 }: RegisterTableProps) {
@@ -92,6 +97,12 @@ export function RegisterTable({
               const payments = txByBorrower.get(b.id) || [];
               const badge = getBorrowerBadgeInfo(b, todayISO);
               const kist = parseKistPlan(b);
+              const telHref = normalizePhoneForTel(b.phone);
+              const waHref = buildWhatsAppReminderUrl(
+                b,
+                todayISO,
+                collectorName
+              );
               const isSettled = b.remaining_principal <= 0;
               const badgeCls =
                 badge.tone === "red"
@@ -124,7 +135,27 @@ export function RegisterTable({
                     </span>
                   </td>
                   <td className="border-r border-slate-200 px-2.5 py-2.5 font-medium text-slate-600 tabular-nums">
-                    {b.phone || "—"}
+                    <div>{b.phone || "—"}</div>
+                    {telHref && (
+                      <div className="mt-1 flex items-center gap-1">
+                        <a
+                          href={`tel:${telHref}`}
+                          title="Call"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                        >
+                          <Phone className="h-3 w-3" />
+                        </a>
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="WhatsApp Reminder (Hindi)"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-[#064E3B] hover:bg-emerald-100"
+                        >
+                          <MessageCircle className="h-3 w-3" />
+                        </a>
+                      </div>
+                    )}
                   </td>
                   <td className="border-r border-slate-200 px-2.5 py-2.5 tabular-nums">
                     <div className="font-extrabold text-[#0F172A]">

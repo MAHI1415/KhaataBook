@@ -403,6 +403,16 @@ export function formatShortDate(dateStr: string | null | undefined): string {
   });
 }
 
+export const DEFAULT_COLLECTOR_NAME = "कमलेश मोरे";
+
+export function normalizePhoneForTel(phone: string): string {
+  const digits = phone.replace(/[^\d]/g, "");
+  if (digits.length === 10) {
+    return `+91${digits}`;
+  }
+  return digits ? `+${digits}` : "";
+}
+
 export function normalizePhoneForWhatsApp(phone: string): string {
   const digits = phone.replace(/[^\d]/g, "");
   if (digits.length === 10) {
@@ -413,51 +423,79 @@ export function normalizePhoneForWhatsApp(phone: string): string {
 
 export function buildWhatsAppReminderUrl(
   borrower: Borrower,
-  todayISO: string = getTodayISO()
+  todayISO: string = getTodayISO(),
+  collectorName: string = DEFAULT_COLLECTOR_NAME
 ): string {
   const phone = normalizePhoneForWhatsApp(borrower.phone);
   const breakdown = getBorrowerCycleBreakdown(borrower, todayISO);
   const kist = parseKistPlan(borrower);
   const lateDays = getOverdueDays(borrower, todayISO);
-  const freqLabel = borrower.frequency === "weekly" ? "weekly" : "monthly";
+  const freqHindi = borrower.frequency === "weekly" ? "साप्ताहिक" : "मासिक";
+  const collector = collectorName.trim() || DEFAULT_COLLECTOR_NAME;
 
-  let dueText: string;
+  let message: string;
   if (borrower.remaining_principal <= 0) {
-    dueText = "your account is fully settled";
-  } else if (kist) {
-    const splitText = `${formatINR(breakdown.cycleTotalDue)} (${formatINR(
-      breakdown.cyclePrincipalDue
-    )} mool + ${formatINR(breakdown.cycleInterestDue)} byaj)`;
-    if (breakdown.accruedPenalty > 0) {
-      dueText = `your ${freqLabel} kist of ${splitText} was due on ${formatShortDate(
-        borrower.next_due_date
-      )} (${lateDays} days late). With ${formatINR(
-        breakdown.accruedPenalty
-      )} late penalty, total due is ${formatINR(
-        breakdown.totalDueWithPenalty
-      )}`;
-    } else {
-      dueText = `your ${freqLabel} kist (${kist.paidInstallments + 1}/${
-        kist.totalInstallments
-      }) of ${splitText} is due on ${formatShortDate(borrower.next_due_date)}`;
-    }
-  } else if (breakdown.accruedPenalty > 0) {
-    dueText = `your ${freqLabel} interest of ${formatINR(
-      breakdown.cycleInterestDue
-    )} was due on ${formatShortDate(
-      borrower.next_due_date
-    )} (${lateDays} days late). With ${formatINR(
-      breakdown.accruedPenalty
-    )} late penalty, total due is ${formatINR(breakdown.totalDueWithPenalty)}`;
+    const totalPaid =
+      borrower.total_principal_collected +
+      borrower.total_interest_collected +
+      (borrower.total_penalty_collected || 0);
+    message = [
+      `🙏 *नमस्ते ${borrower.name} जी,*`,
+      "",
+      "आपका पूरा हिसाब चुकता हो चुका है।",
+      `✅ *कुल जमा:* ${formatINR(totalPaid)}`,
+      "🟢 *स्थिति:* खाता बंद (Closed)",
+      "",
+      "समय पर पेमेंट करने के लिए धन्यवाद! 🙏",
+      `— *${collector}*`,
+    ].join("\n");
   } else {
-    dueText = `your ${freqLabel} interest of ${formatINR(
-      breakdown.cycleInterestDue
-    )} (on principal ${formatINR(
-      borrower.remaining_principal
-    )}) is due on ${formatShortDate(borrower.next_due_date)}`;
+    const splitLine = kist
+      ? ` (मूल: ${formatINR(breakdown.cyclePrincipalDue)} + ब्याज: ${formatINR(
+          breakdown.cycleInterestDue
+        )})`
+      : "";
+    const kistProgress = kist
+      ? `\n📌 *किस्त:* ${kist.paidInstallments + 1} / ${kist.totalInstallments}`
+      : "";
+
+    if (breakdown.accruedPenalty > 0 || lateDays > 0) {
+      const penaltyLine =
+        breakdown.accruedPenalty > 0
+          ? `\n⚠️ *लेट पेनल्टी (${lateDays} दिन):* ${formatINR(
+              breakdown.accruedPenalty
+            )}`
+          : "";
+      message = [
+        `🙏 *नमस्ते ${borrower.name} जी,*`,
+        "",
+        `आपकी ${freqHindi} किस्त की तारीख *${formatShortDate(
+          borrower.next_due_date
+        )}* निकल चुकी है (${lateDays} दिन लेट):`,
+        `💰 *किस्त राशि:* ${formatINR(breakdown.cycleTotalDue)}${splitLine}${penaltyLine}`,
+        `🧾 *कुल देय राशि:* ${formatINR(breakdown.totalDueWithPenalty)}`,
+        `📊 *बाकी मूलधन:* ${formatINR(borrower.remaining_principal)}${kistProgress}`,
+        "",
+        `कलेक्शन के लिए *${collector}* आपके पास आ रहे हैं — कृपया आज पेमेंट तैयार रखें (या UPI से भेजकर स्क्रीनशॉट शेयर करें)।`,
+        "",
+        "धन्यवाद! 🙏",
+      ].join("\n");
+    } else {
+      message = [
+        `🙏 *नमस्ते ${borrower.name} जी,*`,
+        "",
+        `आपकी ${freqHindi} किस्त की जानकारी:`,
+        `💰 *देय किस्त:* ${formatINR(breakdown.cycleTotalDue)}${splitLine}`,
+        `📅 *देय तारीख:* ${formatShortDate(borrower.next_due_date)}`,
+        `📊 *बाकी मूलधन:* ${formatINR(borrower.remaining_principal)}${kistProgress}`,
+        "",
+        `कृपया समय पर पेमेंट कर दें। कलेक्शन के लिए *${collector}* आएंगे (या UPI से भेजकर रसीद भेज दें)।`,
+        "",
+        "धन्यवाद! 🙏",
+      ].join("\n");
+    }
   }
 
-  const message = `Namaste ${borrower.name} ji, gentle reminder that ${dueText}. Please share confirmation once paid. Thank you!`;
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 }
 

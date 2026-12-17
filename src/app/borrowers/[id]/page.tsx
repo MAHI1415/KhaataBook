@@ -8,6 +8,7 @@ import { EditTransactionModal } from "@/components/EditTransactionModal";
 import { PaymentModal, PaymentPreset } from "@/components/PaymentModal";
 import {
   buildWhatsAppReminderUrl,
+  DEFAULT_COLLECTOR_NAME,
   formatINR,
   formatShortDate,
   getBorrowerBadgeInfo,
@@ -15,6 +16,7 @@ import {
   getOverdueDays,
   getTodayISO,
   getWeekdayInfo,
+  normalizePhoneForTel,
   parseKistPlan,
   stripKistTag,
 } from "@/lib/calculations";
@@ -66,6 +68,14 @@ export default function BorrowerDetailPage() {
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [confirmDeleteBorrower, setConfirmDeleteBorrower] = useState(false);
+  const [collectorName, setCollectorName] = useState(DEFAULT_COLLECTOR_NAME);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem("khaata_collector_name");
+      if (saved && saved.trim()) setCollectorName(saved.trim());
+    }
+  }, []);
 
   const todayISO = getTodayISO();
 
@@ -197,7 +207,12 @@ export default function BorrowerDetailPage() {
   const lateDays = getOverdueDays(borrower, todayISO);
   const dueDay = getWeekdayInfo(borrower.next_due_date);
   const cleanNotes = stripKistTag(borrower.notes);
-  const whatsappUrl = buildWhatsAppReminderUrl(borrower, todayISO);
+  const telHref = normalizePhoneForTel(borrower.phone);
+  const whatsappUrl = buildWhatsAppReminderUrl(
+    borrower,
+    todayISO,
+    collectorName
+  );
   const isSettled = borrower.remaining_principal <= 0;
 
   const totalCollected =
@@ -537,14 +552,14 @@ export default function BorrowerDetailPage() {
             </div>
           )}
 
-          {borrower.phone && (
+          {telHref ? (
             <div className="grid grid-cols-2 gap-2.5">
               <a
-                href={`tel:${borrower.phone}`}
+                href={`tel:${telHref}`}
                 className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white text-xs font-bold text-slate-700 shadow-card transition hover:bg-slate-50"
               >
                 <Phone className="h-4 w-4 text-slate-500" />
-                Call Borrower
+                Call ({borrower.phone})
               </a>
               <a
                 href={whatsappUrl}
@@ -553,9 +568,18 @@ export default function BorrowerDetailPage() {
                 className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-[#064E3B] shadow-card transition hover:bg-emerald-100"
               >
                 <MessageCircle className="h-4 w-4 text-[#10B981]" />
-                WhatsApp Reminder
+                WhatsApp (हिंदी)
               </a>
             </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsEditOpen(true)}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 bg-white text-xs font-bold text-slate-600 hover:bg-slate-50"
+            >
+              <Phone className="h-4 w-4 text-slate-400" />
+              + Add Mobile Number for Call &amp; WhatsApp
+            </button>
           )}
         </section>
 
