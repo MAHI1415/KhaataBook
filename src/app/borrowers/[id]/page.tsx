@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { BorrowerFormModal } from "@/components/BorrowerFormModal";
-import { PaymentModal } from "@/components/PaymentModal";
+import { PaymentModal, PaymentPreset } from "@/components/PaymentModal";
 import {
   buildWhatsAppReminderUrl,
   formatINR,
@@ -41,6 +41,7 @@ import {
   Edit3,
   MessageCircle,
   Phone,
+  ShieldCheck,
   Trash2,
 } from "lucide-react";
 
@@ -56,6 +57,9 @@ export default function BorrowerDetailPage() {
   const [toast, setToast] = useState<string | null>(null);
 
   const [isPaymentOpen, setIsPaymentOpen] = useState(false);
+  const [paymentPreset, setPaymentPreset] = useState<PaymentPreset | undefined>(
+    undefined
+  );
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [confirmDeleteBorrower, setConfirmDeleteBorrower] = useState(false);
 
@@ -402,35 +406,71 @@ export default function BorrowerDetailPage() {
           )}
         </section>
 
-        {/* Individual Person Mool vs Byaj Breakdown Dashboard */}
+        {/* Individual Person Dashboard — Simple 4-Box Summary */}
         <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-            {borrower.name} — Mool &amp; Byaj Hisab
+            {borrower.name} — Person Dashboard
           </h2>
           <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
             <div className="rounded-xl bg-slate-50 p-3">
               <p className="text-[10px] font-bold uppercase text-slate-400">
-                Mool Mila / Baaki
+                1. Diya Hua Mool
               </p>
-              <p className="mt-1 font-extrabold text-[#0F172A] tabular-nums">
-                Mila: {formatINR(borrower.total_principal_collected)}
+              <p className="mt-1 text-base font-extrabold text-[#0F172A] tabular-nums">
+                {formatINR(borrower.principal_amount)}
               </p>
               <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                Baaki: {formatINR(borrower.remaining_principal)}
+                {kist
+                  ? `Kul Wapas: ${formatINR(kist.totalExpectedReturn)}`
+                  : `${borrower.frequency} cycle`}
               </p>
             </div>
 
             <div className="rounded-xl bg-emerald-50/70 p-3">
               <p className="text-[10px] font-bold uppercase text-emerald-700/80">
-                Byaj Mila / Baaki
+                2. Abhi Tak Mila
               </p>
-              <p className="mt-1 font-extrabold text-[#064E3B] tabular-nums">
-                Mila: {formatINR(borrower.total_interest_collected)}
+              <p className="mt-1 text-base font-extrabold text-[#064E3B] tabular-nums">
+                {formatINR(totalCollected)}
               </p>
               <p className="text-[11px] font-semibold text-emerald-800/80 tabular-nums">
+                M: {formatINR(borrower.total_principal_collected)} • B:{" "}
+                {formatINR(borrower.total_interest_collected)}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-amber-50/70 p-3">
+              <p className="text-[10px] font-bold uppercase text-amber-800/80">
+                3. Abhi Baaki Hai
+              </p>
+              <p className="mt-1 text-base font-extrabold text-amber-900 tabular-nums">
                 {kist
-                  ? `Baaki: ${formatINR(kist.remainingInterestExpected)}`
-                  : `Cycle: ${formatINR(breakdown.cycleInterestDue)}`}
+                  ? formatINR(
+                      kist.totalRemainingPayable + breakdown.accruedPenalty
+                    )
+                  : formatINR(borrower.remaining_principal)}
+              </p>
+              <p className="text-[11px] font-semibold text-amber-800/80 tabular-nums">
+                M: {formatINR(borrower.remaining_principal)}
+                {kist
+                  ? ` • B: ${formatINR(kist.remainingInterestExpected)}`
+                  : ""}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 p-3">
+              <p className="text-[10px] font-bold uppercase text-slate-400">
+                4. Har {borrower.frequency === "weekly" ? "Hafte" : "Mahine"}
+              </p>
+              <p className="mt-1 text-base font-extrabold text-[#0F172A] tabular-nums">
+                {isSettled ? "₹0 (Closed)" : formatINR(breakdown.cycleTotalDue)}
+              </p>
+              <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                {isSettled
+                  ? "Hisaab Chukta ✓"
+                  : `M: ${formatINR(breakdown.cyclePrincipalDue)} • B: ${formatINR(
+                      breakdown.cycleInterestDue
+                    )}`}
               </p>
             </div>
           </div>
@@ -439,15 +479,31 @@ export default function BorrowerDetailPage() {
         {/* Primary Action Buttons */}
         <section className="space-y-2.5">
           {!isSettled && (
-            <button
-              type="button"
-              onClick={() => setIsPaymentOpen(true)}
-              className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#10B981] px-4 text-sm font-extrabold text-[#022c22] shadow-sm transition hover:bg-emerald-400 active:scale-[0.99]"
-            >
-              <CheckCircle2 className="h-5 w-5" />
-              Mark Payment Received (
-              {formatINR(breakdown.totalDueWithPenalty)})
-            </button>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentPreset(kist ? "kist" : "interest");
+                  setIsPaymentOpen(true);
+                }}
+                className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#10B981] px-4 text-sm font-extrabold text-[#022c22] shadow-sm transition hover:bg-emerald-400 active:scale-[0.99]"
+              >
+                <CheckCircle2 className="h-5 w-5" />
+                Collect ({formatINR(breakdown.totalDueWithPenalty)})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentPreset("full_close");
+                  setIsPaymentOpen(true);
+                }}
+                className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl border border-[#064E3B] bg-[#064E3B] px-4 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#047857] active:scale-[0.99]"
+              >
+                <ShieldCheck className="h-5 w-5 text-emerald-300" />
+                Full Settlement ✓
+              </button>
+            </div>
           )}
 
           <div className="grid grid-cols-2 gap-2.5">
@@ -587,6 +643,7 @@ export default function BorrowerDetailPage() {
       <PaymentModal
         isOpen={isPaymentOpen}
         borrower={borrower}
+        initialPreset={paymentPreset}
         onClose={() => setIsPaymentOpen(false)}
         onConfirm={handleRecordPayment}
       />

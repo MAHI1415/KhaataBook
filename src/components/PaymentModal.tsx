@@ -11,20 +11,22 @@ import {
   parseKistPlan,
 } from "@/lib/calculations";
 import { Borrower, RecordPaymentInput } from "@/types/khaata";
-import { AlertTriangle, CalendarArrowUp, CheckCircle2, X } from "lucide-react";
+import { AlertTriangle, CalendarArrowUp, CheckCircle2, ShieldCheck, X } from "lucide-react";
+
+export type PaymentPreset = "kist" | "interest" | "full_close";
 
 interface PaymentModalProps {
   isOpen: boolean;
   borrower: Borrower | null;
+  initialPreset?: PaymentPreset;
   onClose: () => void;
   onConfirm: (input: RecordPaymentInput) => Promise<void>;
 }
 
-type PaymentPreset = "kist" | "interest" | "full_close";
-
 export function PaymentModal({
   isOpen,
   borrower,
+  initialPreset,
   onClose,
   onConfirm,
 }: PaymentModalProps) {
@@ -43,24 +45,31 @@ export function PaymentModal({
     const today = getTodayISO();
     const breakdown = getBorrowerCycleBreakdown(borrower, today);
     const kist = parseKistPlan(borrower);
+    const chosen: PaymentPreset =
+      initialPreset || (kist ? "kist" : "interest");
 
-    if (kist) {
-      setPreset("kist");
+    setPreset(chosen);
+    if (chosen === "full_close") {
+      setInterestStr(String(breakdown.cycleInterestDue));
+      setPrincipalStr(String(borrower.remaining_principal));
+      setAdvanceDueDate(false);
+      setNotes("Full settlement (ek saath chukta)");
+    } else if (chosen === "kist" && kist) {
       setInterestStr(String(breakdown.cycleInterestDue));
       setPrincipalStr(String(breakdown.cyclePrincipalDue));
+      setAdvanceDueDate(true);
       setNotes(`Kist ${kist.paidInstallments + 1}/${kist.totalInstallments}`);
     } else {
-      setPreset("interest");
       setInterestStr(String(breakdown.cycleInterestDue));
       setPrincipalStr("0");
+      setAdvanceDueDate(true);
       setNotes("");
     }
     setPenaltyStr(String(breakdown.accruedPenalty));
     setPaymentDate(today);
-    setAdvanceDueDate(true);
     setError(null);
     setSubmitting(false);
-  }, [isOpen, borrower]);
+  }, [isOpen, borrower, initialPreset]);
 
   if (!isOpen || !borrower) return null;
 
@@ -88,7 +97,7 @@ export function PaymentModal({
       setPrincipalStr(String(borrower.remaining_principal));
       setPenaltyStr(String(breakdown.accruedPenalty));
       setAdvanceDueDate(false);
-      setNotes("Full account settled (ek saath chukta)");
+      setNotes("Full settlement (ek saath chukta)");
     }
   };
 
@@ -159,7 +168,9 @@ export function PaymentModal({
               id="payment-modal-title"
               className="text-lg font-extrabold text-[#0F172A]"
             >
-              Mark Payment Received
+              {preset === "full_close"
+                ? "Full Settlement (चुकता करें)"
+                : "Mark Payment Received"}
             </h2>
             <p className="text-xs text-slate-500">
               {borrower.name} • Baaki Mool{" "}
@@ -228,7 +239,7 @@ export function PaymentModal({
                       : "text-slate-600 hover:text-[#0F172A]"
                   }`}
                 >
-                  Full Close ✓
+                  Full Settle ✓
                 </button>
                 {!kist && (
                   <button
@@ -245,6 +256,62 @@ export function PaymentModal({
                 )}
               </div>
             </div>
+
+            {preset === "full_close" && (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-[#064E3B]">
+                <p className="flex items-center gap-1.5 font-bold">
+                  <ShieldCheck className="h-4 w-4 text-[#10B981]" />
+                  Ek Saath Full Settlement Option
+                </p>
+                <p className="mt-1 text-emerald-900/80">
+                  Poora baaki Mool ({formatINR(borrower.remaining_principal)})
+                  clear ho jayega aur account hamesha ke liye{" "}
+                  <strong>Closed ✓</strong> mein save rahega. Neeche chunein ki
+                  settlement par kitna Byaj lena hai:
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setInterestStr("0")}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                      Number(interestStr) === 0
+                        ? "bg-[#064E3B] text-white"
+                        : "bg-white text-[#064E3B] ring-1 ring-emerald-200"
+                    }`}
+                  >
+                    ₹0 (Sirf Mool)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInterestStr(String(breakdown.cycleInterestDue))
+                    }
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                      Number(interestStr) === breakdown.cycleInterestDue
+                        ? "bg-[#064E3B] text-white"
+                        : "bg-white text-[#064E3B] ring-1 ring-emerald-200"
+                    }`}
+                  >
+                    1 Cycle ({formatINR(breakdown.cycleInterestDue)})
+                  </button>
+                  {kist && kist.remainingInterestExpected > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setInterestStr(String(kist.remainingInterestExpected))
+                      }
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                        Number(interestStr) === kist.remainingInterestExpected
+                          ? "bg-[#064E3B] text-white"
+                          : "bg-white text-[#064E3B] ring-1 ring-emerald-200"
+                      }`}
+                    >
+                      Full Left Byaj ({formatINR(kist.remainingInterestExpected)})
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
@@ -407,7 +474,11 @@ export function PaymentModal({
 
             <div className="rounded-xl bg-slate-900 p-3.5 text-xs text-white">
               <div className="flex items-center justify-between">
-                <span className="text-slate-300">Total Recording Now</span>
+                <span className="text-slate-300">
+                  {projectedRemaining === 0
+                    ? "Total Settlement Amount"
+                    : "Total Recording Now"}
+                </span>
                 <span className="text-base font-extrabold text-emerald-400 tabular-nums">
                   {formatINR(totalPayment)}
                 </span>
@@ -447,7 +518,7 @@ export function PaymentModal({
               {submitting
                 ? "Recording..."
                 : projectedRemaining === 0
-                  ? "Close Account ✓"
+                  ? "Confirm Full Settlement ✓"
                   : "Confirm Payment"}
             </button>
           </div>
