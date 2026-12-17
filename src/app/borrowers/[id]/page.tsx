@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { BorrowerFormModal } from "@/components/BorrowerFormModal";
+import { EditTransactionModal } from "@/components/EditTransactionModal";
 import { PaymentModal, PaymentPreset } from "@/components/PaymentModal";
 import {
   buildWhatsAppReminderUrl,
@@ -24,6 +25,8 @@ import {
   fetchTransactionsForBorrower,
   recordPayment,
   updateBorrower,
+  updateTransaction,
+  UpdateTransactionInput,
 } from "@/lib/dataService";
 import {
   Borrower,
@@ -61,6 +64,7 @@ export default function BorrowerDetailPage() {
     undefined
   );
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [confirmDeleteBorrower, setConfirmDeleteBorrower] = useState(false);
 
   const todayISO = getTodayISO();
@@ -138,6 +142,21 @@ export default function BorrowerDetailPage() {
         err instanceof Error ? err.message : "Failed to remove transaction."
       );
     }
+  };
+
+  const handleUpdateTransaction = async (
+    tx: Transaction,
+    values: UpdateTransactionInput
+  ) => {
+    const { borrower: updated, transaction: nextTx } = await updateTransaction(
+      tx,
+      values
+    );
+    setBorrower(updated);
+    setTransactions((prev) =>
+      prev.map((item) => (item.id === nextTx.id ? nextTx : item))
+    );
+    showToast("Payment entry updated & balance recalculated");
   };
 
   if (loading) {
@@ -228,9 +247,10 @@ export default function BorrowerDetailPage() {
               type="button"
               onClick={() => setIsEditOpen(true)}
               aria-label="Edit borrower"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-[#064E3B] hover:bg-emerald-50"
             >
-              <Edit3 className="h-4 w-4" />
+              <Edit3 className="h-3.5 w-3.5" />
+              Edit
             </button>
             <button
               type="button"
@@ -409,9 +429,19 @@ export default function BorrowerDetailPage() {
 
         {/* Individual Person Dashboard — Simple 4-Box Summary */}
         <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
-          <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-            {borrower.name} — Person Dashboard
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+              {borrower.name} — Person Dashboard
+            </h2>
+            <button
+              type="button"
+              onClick={() => setIsEditOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-[#064E3B] ring-1 ring-emerald-200 hover:bg-emerald-100"
+            >
+              <Edit3 className="h-3 w-3" />
+              Edit Name / Plan
+            </button>
+          </div>
           <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
             <div className="rounded-xl bg-slate-50 p-3">
               <p className="text-[10px] font-bold uppercase text-slate-400">
@@ -551,14 +581,23 @@ export default function BorrowerDetailPage() {
                   const isPartial =
                     tx && tx.amount < kist.installmentAmount;
                   return (
-                    <div
+                    <button
                       key={idx}
-                      className={`rounded-xl border p-2 text-center tabular-nums ${
+                      type="button"
+                      onClick={() => {
+                        if (tx) {
+                          setEditingTx(tx);
+                        } else if (!isSettled) {
+                          setPaymentPreset("kist");
+                          setIsPaymentOpen(true);
+                        }
+                      }}
+                      className={`rounded-xl border p-2 text-center tabular-nums transition ${
                         tx
                           ? isPartial
-                            ? "border-amber-300 bg-amber-50 text-amber-900"
-                            : "border-emerald-200 bg-emerald-50/80 text-[#064E3B]"
-                          : "border-dashed border-slate-200 bg-slate-50/60 text-slate-400"
+                            ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                            : "border-emerald-200 bg-emerald-50/80 text-[#064E3B] hover:bg-emerald-100"
+                          : "border-dashed border-slate-200 bg-slate-50/60 text-slate-400 hover:border-emerald-300"
                       }`}
                     >
                       <p className="text-[10px] font-bold">Kist {idx + 1}</p>
@@ -568,7 +607,7 @@ export default function BorrowerDetailPage() {
                       <p className="mt-0.5 text-[9px]">
                         {tx ? formatShortDate(tx.payment_date).slice(0, 6) : "Baaki"}
                       </p>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -649,7 +688,7 @@ export default function BorrowerDetailPage() {
                           )}
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-2">
+                      <div className="flex shrink-0 items-center gap-1.5">
                         <span
                           className={`text-sm font-extrabold tabular-nums ${
                             isDisbursement
@@ -661,15 +700,26 @@ export default function BorrowerDetailPage() {
                           {formatINR(tx.amount)}
                         </span>
                         {!isDisbursement && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteTransaction(tx)}
-                            title="Undo / delete entry"
-                            aria-label="Delete payment entry"
-                            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setEditingTx(tx)}
+                              title="Edit payment entry"
+                              aria-label="Edit payment entry"
+                              className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-emerald-50 hover:text-[#064E3B]"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTransaction(tx)}
+                              title="Undo / delete entry"
+                              aria-label="Delete payment entry"
+                              className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -703,6 +753,13 @@ export default function BorrowerDetailPage() {
         editingBorrower={borrower}
         onClose={() => setIsEditOpen(false)}
         onSave={handleUpdateBorrower}
+      />
+
+      <EditTransactionModal
+        isOpen={Boolean(editingTx)}
+        transaction={editingTx}
+        onClose={() => setEditingTx(null)}
+        onSave={handleUpdateTransaction}
       />
     </div>
   );

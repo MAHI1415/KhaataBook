@@ -642,3 +642,156 @@ export async function deleteTransaction(
   writeLocalStore(nextBorrowers, nextTransactions);
   return updatedBorrower;
 }
+
+export interface UpdateTransactionInput {
+  principal_amount: number;
+  interest_amount: number;
+  penalty_amount: number;
+  payment_date: string;
+  notes: string;
+}
+
+export async function updateTransaction(
+  existingTx: Transaction,
+  input: UpdateTransactionInput
+): Promise<{ borrower: Borrower; transaction: Transaction }> {
+  const pAmt = Math.max(0, Number(input.principal_amount) || 0);
+  const iAmt = Math.max(0, Number(input.interest_amount) || 0);
+  const penAmt = Math.max(0, Number(input.penalty_amount) || 0);
+  const totalAmt = Math.round((pAmt + iAmt + penAmt) * 100) / 100;
+
+  if (totalAmt <= 0) {
+    throw new Error("Total amount must be greater than ₹0.");
+  }
+
+  const nextType: Transaction["type"] =
+    pAmt > 0 && iAmt > 0 ? "both" : pAmt > 0 ? "principal" : "interest";
+
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    const existing = await fetchBorrowerById(existingTx.borrower_id);
+    if (!existing) throw new Error("Borrower not found.");
+
+    const { data: txData, error: txError } = await supabase
+      .from("transactions")
+      .update({
+        type: nextType,
+        amount: totalAmt,
+        principal_amount: pAmt,
+        interest_amount: iAmt,
+        penalty_amount: penAmt,
+        payment_date: input.payment_date,
+        notes: input.notes.trim(),
+      })
+      .eq("id", existingTx.id)
+      .select()
+      .single();
+
+    if (txError) {
+      throw new Error(`Could not update payment: ${txError.message}`);
+    }
+
+    const allTxs = await fetchTransactionsForBorrower(existing.id);
+    const paymentTxs = allTxs.filter((t) => t.type !== "disbursement");
+
+    let sumPrin = 0;
+    let sumInt = 0;
+    let sumPen = 0;
+    for (const t of paymentTxs) {
+      sumPrin += t.principal_amount;
+      sumInt += t.interest_amount;
+      sumPen += t.penalty_amount || 0;
+    }
+
+    const totalPrinCollected = Math.min(
+      existing.principal_amount,
+      Math.round(sumPrin * 100) / 100
+    );
+    const remainingAfter = Math.max(
+      0,
+      Math.round((existing.principal_amount - totalPrinCollected) * 100) / 100
+    );
+    const totalIntCollected = Math.round(sumInt * 100) / 100;
+    const totalPenCollected = Math.round(sumPen * 100) / 100;
+    const lastPaymentDate =
+      paymentTxs.length > 0 ? paymentTxs[0].payment_date : null;
+
+    const { data: bData, error: bError } = await supabase
+      .from("borrowers")
+      .update({
+        remaining_principal: remainingAfter,
+        total_principal_collected: totalPrinCollected,
+        total_interest_collected: totalIntCollected,
+        total_penalty_collected: totalPenCollected,
+        last_payment_date: lastPaymentDate,
+      })
+      .eq("id", existing.id)
+      .select()
+      .single();
+
+    if (bError) {
+      throw new Error(`Could not recalculate balance: ${bError.message}`);
+    }
+
+    return {
+      borrower: normalizeBorrowerRow(bData as Record<string, unknown>),
+      transaction: normalizeTransactionRow(txData as Record<string, unknown>),
+    };
+  }
+
+  const store = readLocalStore();
+  const bIdx = store.borrowers.findIndex((b) => b.id === existingTx.borrower_id);
+  if (bIdx === -1) throw new Error("Borrower not found.");
+  const existing = store.borrowers[bIdx];
+
+  const updatedTx: Transaction = {
+    ...existingTx,
+    type: nextType,
+    amount: totalAmt,
+    principal_amount: pAmt,
+    interest_amount: iAmt,
+    penalty_amount: penAmt,
+    payment_date: input.payment_date,
+    notes: input.notes.trim(),
+  };
+
+  const nextTransactions = store.transactions.map((t) =>
+    t.id === existingTx.id ? updatedTx : t
+  );
+  const paymentTxs = nextTransactions
+    .filter((t) => t.borrower_id === existing.id && t.type !== "disbursement")
+    .sort((a, b) => b.payment_date.localeCompare(a.payment_date));
+
+  let sumPrin = 0;
+  let sumInt = 0;
+  let sumPen = 0;
+  for (const t of paymentTxs) {
+    sumPrin += t.principal_amount;
+    sumInt += t.interest_amount;
+    sumPen += t.penalty_amount || 0;
+  }
+
+  const totalPrinCollected = Math.min(
+    existing.principal_amount,
+    Math.round(sumPrin * 100) / 100
+  );
+  const updatedBorrower: Borrower = {
+    ...existing,
+    remaining_principal: Math.max(
+      0,
+      Math.round((existing.principal_amount - totalPrinCollected) * 100) / 100
+    ),
+    total_principal_collected: totalPrinCollected,
+    total_interest_collected: Math.round(sumInt * 100) / 100,
+    total_penalty_collected: Math.round(sumPen * 100) / 100,
+    last_payment_date:
+      paymentTxs.length > 0 ? paymentTxs[0].payment_date : null,
+    updated_at: new Date().toISOString(),
+  };
+
+  const nextBorrowers = [...store.borrowers];
+  nextBorrowers[bIdx] = updatedBorrower;
+  writeLocalStore(nextBorrowers, nextTransactions);
+
+  return { borrower: updatedBorrower, transaction: updatedTx };
+}
