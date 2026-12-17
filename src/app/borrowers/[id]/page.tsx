@@ -7,13 +7,15 @@ import { BorrowerFormModal } from "@/components/BorrowerFormModal";
 import { PaymentModal } from "@/components/PaymentModal";
 import {
   buildWhatsAppReminderUrl,
-  calculateAccruedPenalty,
-  calculateBorrowerRecurringInterest,
   formatINR,
   formatShortDate,
   getBorrowerBadgeInfo,
+  getBorrowerCycleBreakdown,
   getOverdueDays,
   getTodayISO,
+  getWeekdayInfo,
+  parseKistPlan,
+  stripKistTag,
 } from "@/lib/calculations";
 import {
   deleteBorrower,
@@ -167,11 +169,18 @@ export default function BorrowerDetailPage() {
   }
 
   const badge = getBorrowerBadgeInfo(borrower, todayISO);
-  const recurringInterest = calculateBorrowerRecurringInterest(borrower);
-  const accruedPenalty = calculateAccruedPenalty(borrower, todayISO);
+  const breakdown = getBorrowerCycleBreakdown(borrower, todayISO);
+  const kist = parseKistPlan(borrower);
   const lateDays = getOverdueDays(borrower, todayISO);
+  const dueDay = getWeekdayInfo(borrower.next_due_date);
+  const cleanNotes = stripKistTag(borrower.notes);
   const whatsappUrl = buildWhatsAppReminderUrl(borrower, todayISO);
   const isSettled = borrower.remaining_principal <= 0;
+
+  const totalCollected =
+    borrower.total_principal_collected +
+    borrower.total_interest_collected +
+    (borrower.total_penalty_collected || 0);
 
   const badgePill = {
     emerald: "bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-300/30",
@@ -179,6 +188,13 @@ export default function BorrowerDetailPage() {
     red: "bg-rose-400/25 text-rose-100 ring-1 ring-rose-300/40",
     slate: "bg-emerald-400/25 text-emerald-100 ring-1 ring-emerald-300/40",
   }[badge.tone];
+
+  const kistPct = kist
+    ? Math.min(
+        100,
+        Math.round((kist.paidInstallments / kist.totalInstallments) * 100)
+      )
+    : 0;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] pb-14">
@@ -197,7 +213,7 @@ export default function BorrowerDetailPage() {
                 {borrower.name}
               </h1>
               <p className="text-xs font-medium text-slate-500 tabular-nums">
-                {borrower.phone}
+                {borrower.phone} • {dueDay.full}
               </p>
             </div>
           </div>
@@ -257,17 +273,27 @@ export default function BorrowerDetailPage() {
           </div>
         )}
 
+        {/* Person Hero Dashboard Card */}
         <section className="rounded-3xl bg-gradient-to-br from-[#064E3B] via-[#064E3B] to-[#047857] p-5 text-white shadow-card">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-emerald-200/90">
-                Remaining Principal
+                {kist
+                  ? "Abhi Aur Kitna Dena Hai (Total Left)"
+                  : "Baaki Mool (Remaining Principal)"}
               </p>
               <p className="mt-1 text-3xl font-extrabold tracking-tight tabular-nums">
-                {formatINR(borrower.remaining_principal)}
+                {kist
+                  ? formatINR(
+                      kist.totalRemainingPayable + breakdown.accruedPenalty
+                    )
+                  : formatINR(borrower.remaining_principal)}
               </p>
               <p className="mt-0.5 text-xs text-emerald-100/80 tabular-nums">
-                Original lent: {formatINR(borrower.principal_amount)}
+                Original Mool diya: {formatINR(borrower.principal_amount)}
+                {kist
+                  ? ` • Kul Wapas: ${formatINR(kist.totalExpectedReturn)}`
+                  : ""}
               </p>
             </div>
 
@@ -283,71 +309,134 @@ export default function BorrowerDetailPage() {
             </div>
           </div>
 
-          <div className="mt-5 grid grid-cols-3 gap-2 rounded-2xl bg-white/10 p-3 backdrop-blur-sm">
+          {/* Kist Progress Bar */}
+          {kist && (
+            <div className="mt-4 rounded-2xl bg-black/15 p-3">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="text-emerald-200">
+                  Kist Progress: {kist.paidInstallments} /{" "}
+                  {kist.totalInstallments} Paid
+                </span>
+                <span className="text-white tabular-nums">
+                  {kist.remainingInstallments} Baaki ({kistPct}%)
+                </span>
+              </div>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/20">
+                <div
+                  className="h-full rounded-full bg-emerald-300 transition-all"
+                  style={{ width: `${kistPct}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-white/10 p-3 backdrop-blur-sm">
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-100/75">
-                {borrower.frequency === "weekly" ? "Weekly Int." : "Monthly Int."}
+                {kist
+                  ? `Per ${borrower.frequency === "weekly" ? "Wk" : "Mo"} Kist`
+                  : borrower.frequency === "weekly"
+                    ? "Weekly Byaj"
+                    : "Monthly Byaj"}
               </p>
               <p className="mt-0.5 text-sm font-extrabold tabular-nums">
-                {formatINR(recurringInterest)}
+                {formatINR(breakdown.cycleTotalDue)}
               </p>
-              <p className="text-[10px] text-emerald-200/80">
-                {borrower.interest_type === "rate"
-                  ? `${borrower.interest_rate}% / ${
-                      borrower.frequency === "weekly" ? "wk" : "mo"
-                    }`
-                  : "Fixed"}
+              <p className="text-[10px] text-emerald-200/85 tabular-nums">
+                {kist
+                  ? `${formatINR(breakdown.cyclePrincipalDue)}M + ${formatINR(
+                      breakdown.cycleInterestDue
+                    )}B`
+                  : borrower.interest_type === "rate"
+                    ? `${borrower.interest_rate}%`
+                    : "Fixed"}
               </p>
             </div>
 
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-100/75">
-                Int. Collected
+                Abhi Tak Mila
               </p>
               <p className="mt-0.5 text-sm font-extrabold text-emerald-300 tabular-nums">
-                {formatINR(borrower.total_interest_collected)}
+                {formatINR(totalCollected)}
               </p>
-              <p className="text-[10px] text-emerald-200/80">
-                Pen: {formatINR(borrower.total_penalty_collected || 0)}
+              <p className="text-[10px] text-emerald-200/85 tabular-nums">
+                Byaj: {formatINR(borrower.total_interest_collected)}
               </p>
             </div>
 
             <div className="text-right">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-100/75">
-                Next Due
+                Next Due ({dueDay.short})
               </p>
               <p className="mt-0.5 text-sm font-extrabold tabular-nums">
                 {isSettled
                   ? "Settled"
                   : formatShortDate(borrower.next_due_date)}
               </p>
-              <p className="text-[10px] capitalize text-emerald-200/80">
+              <p className="text-[10px] capitalize text-emerald-200/85">
                 {borrower.daily_penalty_amount > 0
-                  ? `${formatINR(borrower.daily_penalty_amount)}/d late fee`
+                  ? `${formatINR(borrower.daily_penalty_amount)}/d late`
                   : borrower.frequency}
               </p>
             </div>
           </div>
 
-          {accruedPenalty > 0 && (
+          {breakdown.accruedPenalty > 0 && (
             <div className="mt-3 flex items-center justify-between rounded-xl bg-rose-500/25 px-3 py-2 text-xs text-rose-100 ring-1 ring-rose-300/30">
               <span className="flex items-center gap-1.5 font-bold">
                 <AlertTriangle className="h-3.5 w-3.5" />
                 Overdue {lateDays}d Late Penalty
               </span>
               <span className="font-extrabold tabular-nums">
-                +{formatINR(accruedPenalty)} (Due: {formatINR(recurringInterest + accruedPenalty)})
+                +{formatINR(breakdown.accruedPenalty)} (Due:{" "}
+                {formatINR(breakdown.totalDueWithPenalty)})
               </span>
             </div>
           )}
 
-          {borrower.notes && (
+          {cleanNotes && (
             <p className="mt-3 rounded-xl bg-black/15 px-3 py-2 text-xs text-emerald-50">
-              Note: {borrower.notes}
+              Note: {cleanNotes}
             </p>
           )}
         </section>
 
+        {/* Individual Person Mool vs Byaj Breakdown Dashboard */}
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
+          <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+            {borrower.name} — Mool &amp; Byaj Hisab
+          </h2>
+          <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
+            <div className="rounded-xl bg-slate-50 p-3">
+              <p className="text-[10px] font-bold uppercase text-slate-400">
+                Mool Mila / Baaki
+              </p>
+              <p className="mt-1 font-extrabold text-[#0F172A] tabular-nums">
+                Mila: {formatINR(borrower.total_principal_collected)}
+              </p>
+              <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                Baaki: {formatINR(borrower.remaining_principal)}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-emerald-50/70 p-3">
+              <p className="text-[10px] font-bold uppercase text-emerald-700/80">
+                Byaj Mila / Baaki
+              </p>
+              <p className="mt-1 font-extrabold text-[#064E3B] tabular-nums">
+                Mila: {formatINR(borrower.total_interest_collected)}
+              </p>
+              <p className="text-[11px] font-semibold text-emerald-800/80 tabular-nums">
+                {kist
+                  ? `Baaki: ${formatINR(kist.remainingInterestExpected)}`
+                  : `Cycle: ${formatINR(breakdown.cycleInterestDue)}`}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Primary Action Buttons */}
         <section className="space-y-2.5">
           {!isSettled && (
             <button
@@ -356,7 +445,8 @@ export default function BorrowerDetailPage() {
               className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#10B981] px-4 text-sm font-extrabold text-[#022c22] shadow-sm transition hover:bg-emerald-400 active:scale-[0.99]"
             >
               <CheckCircle2 className="h-5 w-5" />
-              Mark Payment Received
+              Mark Payment Received (
+              {formatINR(breakdown.totalDueWithPenalty)})
             </button>
           )}
 
@@ -380,6 +470,7 @@ export default function BorrowerDetailPage() {
           </div>
         </section>
 
+        {/* Payment History Timeline */}
         <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
           <div className="mb-4 flex items-center justify-between">
             <div>
@@ -412,7 +503,7 @@ export default function BorrowerDetailPage() {
                   tx.type === "disbursement"
                     ? "Loan Given"
                     : tx.type === "both"
-                      ? "Interest + Principal"
+                      ? "Kist (Mool + Byaj)"
                       : tx.type === "principal"
                         ? "Principal Repaid"
                         : "Interest Received";
@@ -438,17 +529,18 @@ export default function BorrowerDetailPage() {
                           {formatShortDate(tx.payment_date)}
                           {tx.notes ? ` • ${tx.notes}` : ""}
                         </p>
-                        {(tx.type === "both" || (tx.penalty_amount || 0) > 0) && (
-                          <p className="mt-1 text-[11px] font-semibold text-slate-600 tabular-nums">
-                            Int: {formatINR(tx.interest_amount)}
-                            {tx.principal_amount > 0
-                              ? ` • Prin: ${formatINR(tx.principal_amount)}`
-                              : ""}
-                            {(tx.penalty_amount || 0) > 0
-                              ? ` • Pen: ${formatINR(tx.penalty_amount)}`
-                              : ""}
-                          </p>
-                        )}
+                        {!isDisbursement &&
+                          (tx.principal_amount > 0 ||
+                            tx.interest_amount > 0 ||
+                            (tx.penalty_amount || 0) > 0) && (
+                            <p className="mt-1 text-[11px] font-semibold text-slate-600 tabular-nums">
+                              Mool: {formatINR(tx.principal_amount)} • Byaj:{" "}
+                              {formatINR(tx.interest_amount)}
+                              {(tx.penalty_amount || 0) > 0
+                                ? ` • Pen: ${formatINR(tx.penalty_amount)}`
+                                : ""}
+                            </p>
+                          )}
                       </div>
 
                       <div className="flex shrink-0 items-center gap-2">

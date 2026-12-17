@@ -1,5 +1,6 @@
 export type CollectionFrequency = "weekly" | "monthly";
 export type InterestType = "rate" | "fixed";
+export type LoanMode = "kist" | "fixed" | "rate";
 export type TransactionType =
   | "interest"
   | "principal"
@@ -15,6 +16,40 @@ export type BorrowerStatus =
 export type FilterTab = "all" | "due_today" | "overdue" | "paid" | "settled";
 export type WeekdayKey = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 export type DayFilter = "all" | WeekdayKey;
+
+export interface KistPlan {
+  isKist: boolean;
+  totalInstallments: number;
+  installmentAmount: number;
+  principalPerKist: number;
+  interestPerKist: number;
+  paidInstallments: number;
+  remainingInstallments: number;
+  totalExpectedReturn: number;
+  totalExpectedInterest: number;
+  remainingInterestExpected: number;
+  totalRemainingPayable: number;
+}
+
+export interface BorrowerCycleBreakdown {
+  cyclePrincipalDue: number;
+  cycleInterestDue: number;
+  cycleTotalDue: number;
+  accruedPenalty: number;
+  totalDueWithPenalty: number;
+}
+
+export interface DayForecast {
+  key: WeekdayKey;
+  short: string;
+  full: string;
+  dayIndex: number;
+  borrowerCount: number;
+  expectedPrincipal: number;
+  expectedInterest: number;
+  expectedPenalty: number;
+  expectedTotal: number;
+}
 
 export interface Borrower {
   id: string;
@@ -81,6 +116,9 @@ export interface RecordPaymentInput {
 export interface DashboardSummary {
   totalPrincipalLent: number;
   totalRemainingPrincipal: number;
+  expectedCycleTotal: number;
+  expectedCyclePrincipal: number;
+  expectedCycleInterest: number;
   expectedMonthlyInterest: number;
   expectedWeeklyInterest: number;
   totalExpectedInterestNormalizedMonthly: number;
@@ -89,6 +127,8 @@ export interface DashboardSummary {
   totalPrincipalCollected: number;
   totalPenaltyCollected: number;
   pendingDuesAmount: number;
+  pendingPrincipalDues: number;
+  pendingInterestDues: number;
   pendingPenaltyAmount: number;
   pendingDuesCount: number;
   overdueCount: number;

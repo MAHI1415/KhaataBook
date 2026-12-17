@@ -14,35 +14,16 @@ interface SummaryGridProps {
 }
 
 export function SummaryGrid({ summary }: SummaryGridProps) {
-  const hasWeekly = summary.expectedWeeklyInterest > 0;
-  const hasMonthly = summary.expectedMonthlyInterest > 0;
-
-  let expectedMain = formatINR(summary.expectedMonthlyInterest);
-  let expectedSub = "Monthly cycle";
-
-  if (hasWeekly && hasMonthly) {
-    expectedMain = formatINR(summary.totalExpectedInterestNormalizedMonthly);
-    expectedSub = `${formatINR(summary.expectedMonthlyInterest)}/mo + ${formatINR(
-      summary.expectedWeeklyInterest
-    )}/wk`;
-  } else if (hasWeekly && !hasMonthly) {
-    expectedMain = formatINR(summary.expectedWeeklyInterest);
-    expectedSub = "Weekly cycle";
-  } else if (!hasWeekly && !hasMonthly) {
-    expectedMain = formatINR(0);
-    expectedSub = "No active loans";
-  }
-
   return (
     <section aria-label="Portfolio summary" className="grid grid-cols-2 gap-3">
-      {/* 1. Total Principal Lent */}
+      {/* 1. Mool Baaki (Principal Out) */}
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#064E3B] to-[#047857] p-3.5 text-white shadow-card">
         <div className="flex items-start justify-between gap-2">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-100/90">
-              Principal Lent
+              Baaki Mool
             </p>
-            <p className="text-[11px] text-emerald-200/80">कुल दिया मूलधन</p>
+            <p className="text-[11px] text-emerald-200/80">बाकी मूलधन</p>
           </div>
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/15 text-emerald-100">
             <Wallet className="h-4 w-4" />
@@ -52,32 +33,33 @@ export function SummaryGrid({ summary }: SummaryGridProps) {
           {formatINR(summary.totalRemainingPrincipal)}
         </p>
         <p className="mt-1 truncate text-[11px] text-emerald-100/85 tabular-nums">
-          Total given: {formatINR(summary.totalPrincipalLent)}
+          Total diya: {formatINR(summary.totalPrincipalLent)}
         </p>
       </div>
 
-      {/* 2. Expected Interest */}
+      {/* 2. Expected Per Cycle (Mool + Byaj separated) */}
       <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-card">
         <div className="flex items-start justify-between gap-2">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Expected Interest
+              Cycle Expected
             </p>
-            <p className="text-[11px] text-slate-400">आने वाला ब्याज</p>
+            <p className="text-[11px] text-slate-400">आने वाला पैसा</p>
           </div>
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#064E3B]">
             <TrendingUp className="h-4 w-4" />
           </span>
         </div>
         <p className="mt-2.5 text-xl font-extrabold tracking-tight text-[#0F172A] tabular-nums sm:text-2xl">
-          {expectedMain}
+          {formatINR(summary.expectedCycleTotal)}
         </p>
         <p className="mt-1 truncate text-[11px] font-medium text-slate-500 tabular-nums">
-          {expectedSub}
+          Mool {formatINR(summary.expectedCyclePrincipal)} • Byaj{" "}
+          {formatINR(summary.expectedCycleInterest)}
         </p>
       </div>
 
-      {/* 3. Total Collected So Far */}
+      {/* 3. Total Collected (Mool + Byaj separated) */}
       <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-card">
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -94,14 +76,12 @@ export function SummaryGrid({ summary }: SummaryGridProps) {
           {formatINR(summary.totalCollectedSoFar)}
         </p>
         <p className="mt-1 truncate text-[11px] font-medium text-slate-500 tabular-nums">
-          Int: {formatINR(summary.totalInterestCollected)}
-          {summary.totalPenaltyCollected > 0
-            ? ` • Pen: ${formatINR(summary.totalPenaltyCollected)}`
-            : ""}
+          Mool {formatINR(summary.totalPrincipalCollected)} • Byaj{" "}
+          {formatINR(summary.totalInterestCollected)}
         </p>
       </div>
 
-      {/* 4. Pending Dues Today / Overdue + Penalty */}
+      {/* 4. Pending Dues Today / Overdue */}
       <div
         className={`rounded-2xl border p-3.5 shadow-card ${
           summary.overdueCount > 0
@@ -114,7 +94,7 @@ export function SummaryGrid({ summary }: SummaryGridProps) {
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               Pending Dues
             </p>
-            <p className="text-[11px] text-slate-400">बाकी बकाया</p>
+            <p className="text-[11px] text-slate-400">आज / बकाया</p>
           </div>
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-[#D97706]">
             <AlertCircle className="h-4 w-4" />
@@ -124,7 +104,7 @@ export function SummaryGrid({ summary }: SummaryGridProps) {
           {formatINR(summary.pendingDuesAmount)}
         </p>
         <p className="mt-1 truncate text-[11px] font-medium text-slate-600 tabular-nums">
-          {summary.overdueCount} overdue • {summary.dueTodayCount} today
+          {summary.overdueCount} late • {summary.dueTodayCount} today
           {summary.pendingPenaltyAmount > 0
             ? ` (Pen ${formatINR(summary.pendingPenaltyAmount)})`
             : ""}

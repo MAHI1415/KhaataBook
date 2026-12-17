@@ -3,18 +3,22 @@
 import { useEffect, useState } from "react";
 import {
   addFrequencyToDate,
+  calculateKistFromInputs,
   calculateRecurringInterestFromValues,
+  encodeKistNotes,
   formatINR,
   getNextDateForWeekday,
   getTodayISO,
   getWeekdayInfo,
+  parseKistPlan,
+  stripKistTag,
   WEEKDAYS,
 } from "@/lib/calculations";
 import {
   Borrower,
   BorrowerFormValues,
   CollectionFrequency,
-  InterestType,
+  LoanMode,
 } from "@/types/khaata";
 import { AlertTriangle, Calculator, Sparkles, X } from "lucide-react";
 
@@ -36,7 +40,9 @@ export function BorrowerFormModal({
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [principalStr, setPrincipalStr] = useState("");
-  const [interestType, setInterestType] = useState<InterestType>("fixed");
+  const [loanMode, setLoanMode] = useState<LoanMode>("kist");
+  const [kistCountStr, setKistCountStr] = useState("10");
+  const [kistAmountStr, setKistAmountStr] = useState("");
   const [rateStr, setRateStr] = useState("3");
   const [fixedStr, setFixedStr] = useState("");
   const [dailyPenaltyStr, setDailyPenaltyStr] = useState("0");
@@ -56,10 +62,21 @@ export function BorrowerFormModal({
     setSubmitting(false);
 
     if (editingBorrower) {
+      const kist = parseKistPlan(editingBorrower);
       setName(editingBorrower.name);
       setPhone(editingBorrower.phone);
       setPrincipalStr(String(editingBorrower.principal_amount));
-      setInterestType(editingBorrower.interest_type);
+      if (kist) {
+        setLoanMode("kist");
+        setKistCountStr(String(kist.totalInstallments));
+        setKistAmountStr(String(kist.installmentAmount));
+      } else {
+        setLoanMode(
+          editingBorrower.interest_type === "fixed" ? "fixed" : "rate"
+        );
+        setKistCountStr("10");
+        setKistAmountStr("");
+      }
       setRateStr(String(editingBorrower.interest_rate));
       setFixedStr(String(editingBorrower.fixed_interest_amount));
       setDailyPenaltyStr(String(editingBorrower.daily_penalty_amount || 0));
@@ -67,13 +84,15 @@ export function BorrowerFormModal({
       setStartDate(editingBorrower.start_date);
       setNextDueDate(editingBorrower.next_due_date);
       setDueDateManuallyEdited(true);
-      setNotes(editingBorrower.notes || "");
+      setNotes(stripKistTag(editingBorrower.notes));
     } else {
       const freshToday = getTodayISO();
       setName("");
       setPhone("");
       setPrincipalStr("");
-      setInterestType("fixed");
+      setLoanMode("kist");
+      setKistCountStr("10");
+      setKistAmountStr("");
       setRateStr("3");
       setFixedStr("");
       setDailyPenaltyStr("0");
@@ -88,16 +107,27 @@ export function BorrowerFormModal({
   if (!isOpen) return null;
 
   const principalNum = Math.max(0, parseFloat(principalStr) || 0);
+  const kistCountNum = Math.max(1, Math.round(parseFloat(kistCountStr) || 1));
+  const kistAmountNum = Math.max(0, parseFloat(kistAmountStr) || 0);
   const rateNum = Math.max(0, parseFloat(rateStr) || 0);
   const fixedNum = Math.max(0, parseFloat(fixedStr) || 0);
   const penaltyNum = Math.max(0, parseFloat(dailyPenaltyStr) || 0);
 
-  const computedInterest = calculateRecurringInterestFromValues({
+  const kistCalc = calculateKistFromInputs({
     principal: principalNum,
-    interestType,
-    interestRate: rateNum,
-    fixedInterestAmount: fixedNum,
+    totalInstallments: kistCountNum,
+    installmentAmount: kistAmountNum,
   });
+
+  const computedInterest =
+    loanMode === "kist"
+      ? kistCalc.interestPerKist
+      : calculateRecurringInterestFromValues({
+          principal: principalNum,
+          interestType: loanMode === "fixed" ? "fixed" : "rate",
+          interestRate: rateNum,
+          fixedInterestAmount: fixedNum,
+        });
 
   const effectiveRate =
     principalNum > 0
@@ -149,19 +179,46 @@ export function BorrowerFormModal({
       setError("Please enter principal amount greater than ₹0.");
       return;
     }
+    if (loanMode === "kist") {
+      if (kistAmountNum <= 0) {
+        setError("Please enter per-kist installment amount (₹).");
+        return;
+      }
+      if (kistCountNum * kistAmountNum < principalNum) {
+        setError(
+          `Total return (${formatINR(
+            kistCountNum * kistAmountNum
+          )}) cannot be less than Principal (${formatINR(principalNum)}).`
+        );
+        return;
+      }
+    }
     if (!startDate || !nextDueDate) {
       setError("Please select both Start Date and Next Due Date.");
       return;
     }
 
+    const dbInterestType = loanMode === "rate" ? "rate" : "fixed";
     const finalRate =
-      interestType === "rate"
+      loanMode === "rate"
         ? rateNum
         : principalNum > 0
-          ? Math.round((fixedNum / principalNum) * 10000) / 100
+          ? Math.round((computedInterest / principalNum) * 10000) / 100
           : 0;
     const finalFixed =
-      interestType === "fixed" ? fixedNum : computedInterest;
+      loanMode === "kist"
+        ? kistCalc.interestPerKist
+        : loanMode === "fixed"
+          ? fixedNum
+          : computedInterest;
+
+    const encodedNotes =
+      loanMode === "kist"
+        ? encodeKistNotes(notes, {
+            totalInstallments: kistCountNum,
+            installmentAmount: kistAmountNum,
+          })
+        : stripKistTag(notes);
 
     try {
       setSubmitting(true);
@@ -169,14 +226,14 @@ export function BorrowerFormModal({
         name: name.trim(),
         phone: phone.trim(),
         principal_amount: principalNum,
-        interest_type: interestType,
+        interest_type: dbInterestType,
         interest_rate: finalRate,
         fixed_interest_amount: finalFixed,
         daily_penalty_amount: penaltyNum,
         frequency,
         start_date: startDate,
         next_due_date: nextDueDate,
-        notes: notes.trim(),
+        notes: encodedNotes,
       });
       onClose();
     } catch (err) {
@@ -206,8 +263,8 @@ export function BorrowerFormModal({
             </h2>
             <p className="text-xs text-slate-500">
               {editingBorrower
-                ? "Update loan terms, fixed extra, or late penalty"
-                : "नया उधार खाता — हमेशा के लिए सेव रहेगा"}
+                ? "Update loan plan, kist, or late penalty"
+                : "किस्त (EMI) या ब्याज का नया खाता जोड़ें"}
             </p>
           </div>
           <button
@@ -270,7 +327,7 @@ export function BorrowerFormModal({
                   step="any"
                   value={principalStr}
                   onChange={(e) => setPrincipalStr(e.target.value)}
-                  placeholder="e.g. 5000"
+                  placeholder="e.g. 10000"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-bold text-[#0F172A] tabular-nums outline-none transition focus:border-[#064E3B] focus:bg-white focus:ring-2 focus:ring-emerald-500/20"
                   required
                 />
@@ -304,43 +361,150 @@ export function BorrowerFormModal({
               </div>
             </div>
 
-            {/* Extra / Interest Mode */}
+            {/* 3 Loan Modes: Kist / EMI, Fixed Extra, or % Rate */}
             <div className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-3.5">
-              <div className="mb-2.5 flex items-center justify-between gap-2">
+              <div className="mb-3 flex flex-col gap-2">
                 <span className="text-xs font-bold uppercase tracking-wide text-slate-600">
-                  Byaj / Extra (ऊपर का पैसा)
+                  Hisab Type (किस्त या ब्याज)
                 </span>
-                <div className="inline-flex rounded-lg bg-slate-200/80 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setInterestType("fixed")}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
-                      interestType === "fixed"
-                        ? "bg-white text-[#064E3B] shadow-sm"
-                        : "text-slate-600"
-                    }`}
-                  >
-                    Fixed Extra (₹)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInterestType("rate")}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
-                      interestType === "rate"
-                        ? "bg-white text-[#064E3B] shadow-sm"
-                        : "text-slate-600"
-                    }`}
-                  >
-                    Rate (%)
-                  </button>
+                <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-200/80 p-1">
+                  {(
+                    [
+                      { id: "kist", label: "Kist / EMI" },
+                      { id: "fixed", label: "Fixed Extra" },
+                      { id: "rate", label: "Rate (%)" },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setLoanMode(m.id)}
+                      className={`min-h-[34px] rounded-lg text-[11px] font-bold transition ${
+                        loanMode === m.id
+                          ? "bg-white text-[#064E3B] shadow-sm"
+                          : "text-slate-600"
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              {interestType === "fixed" ? (
+              {loanMode === "kist" ? (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-600">
+                        Total {frequency === "weekly" ? "Weeks" : "Months"} (किस्त)
+                      </label>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="1"
+                        step="1"
+                        value={kistCountStr}
+                        onChange={(e) => setKistCountStr(e.target.value)}
+                        placeholder="10"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-[#0F172A] tabular-nums outline-none focus:border-[#064E3B]"
+                      />
+                      <div className="mt-1.5 flex gap-1">
+                        {[10, 12, 15].map((cnt) => (
+                          <button
+                            key={cnt}
+                            type="button"
+                            onClick={() => setKistCountStr(String(cnt))}
+                            className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-[#064E3B] ring-1 ring-slate-200 hover:bg-emerald-50"
+                          >
+                            {cnt}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-600">
+                        Per {frequency === "weekly" ? "Week" : "Month"} Kist (₹)
+                      </label>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="1"
+                        step="any"
+                        value={kistAmountStr}
+                        onChange={(e) => setKistAmountStr(e.target.value)}
+                        placeholder="e.g. 1200"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-[#064E3B] tabular-nums outline-none focus:border-[#064E3B]"
+                      />
+                      {principalNum > 0 && (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {[1.1, 1.2].map((mult) => {
+                            const suggested = Math.round(
+                              (principalNum * mult) / kistCountNum
+                            );
+                            return (
+                              <button
+                                key={mult}
+                                type="button"
+                                onClick={() =>
+                                  setKistAmountStr(String(suggested))
+                                }
+                                className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-[#064E3B] ring-1 ring-slate-200 hover:bg-emerald-50"
+                              >
+                                ₹{suggested}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Live Kist Mool vs Byaj Breakdown */}
+                  <div className="rounded-xl bg-emerald-50 p-3 text-xs text-[#064E3B]">
+                    <div className="flex items-center justify-between font-bold">
+                      <span className="flex items-center gap-1.5">
+                        <Calculator className="h-3.5 w-3.5 text-[#10B981]" />
+                        Kul Wapas Aayega ({kistCountNum} ×{" "}
+                        {formatINR(kistAmountNum)})
+                      </span>
+                      <span className="text-sm font-extrabold tabular-nums">
+                        {formatINR(kistCalc.totalExpectedReturn)}
+                      </span>
+                    </div>
+                    <div className="mt-2 grid grid-cols-3 gap-2 rounded-lg bg-white/85 p-2 text-[11px]">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase text-slate-400">
+                          Mool / Kist
+                        </p>
+                        <p className="font-extrabold text-[#0F172A] tabular-nums">
+                          {formatINR(kistCalc.principalPerKist)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase text-slate-400">
+                          Byaj / Kist
+                        </p>
+                        <p className="font-extrabold text-[#064E3B] tabular-nums">
+                          {formatINR(kistCalc.interestPerKist)}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[10px] font-semibold uppercase text-slate-400">
+                          Kul Byaj
+                        </p>
+                        <p className="font-extrabold text-emerald-700 tabular-nums">
+                          +{formatINR(kistCalc.totalExpectedInterest)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : loanMode === "fixed" ? (
                 <div>
                   <div className="mb-1 flex items-center justify-between">
                     <label className="text-xs font-semibold text-slate-600">
-                      Fixed Amount (₹ per{" "}
+                      Fixed Extra (₹ per{" "}
                       {frequency === "weekly" ? "week" : "month"})
                     </label>
                     <div className="flex gap-1">
@@ -366,6 +530,12 @@ export function BorrowerFormModal({
                     placeholder="e.g. 500 ya 1000"
                     className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-[#0F172A] tabular-nums outline-none focus:border-[#064E3B] focus:ring-2 focus:ring-emerald-500/20"
                   />
+                  <div className="mt-2.5 flex items-center justify-between rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-[#064E3B]">
+                    <span>Har {frequency === "weekly" ? "Hafte" : "Mahine"} Sirf Byaj</span>
+                    <span className="tabular-nums">
+                      {formatINR(computedInterest)} ({effectiveRate}%)
+                    </span>
+                  </div>
                 </div>
               ) : (
                 <div>
@@ -383,21 +553,14 @@ export function BorrowerFormModal({
                     placeholder="3"
                     className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-[#0F172A] tabular-nums outline-none focus:border-[#064E3B] focus:ring-2 focus:ring-emerald-500/20"
                   />
+                  <div className="mt-2.5 flex items-center justify-between rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-[#064E3B]">
+                    <span>Har {frequency === "weekly" ? "Hafte" : "Mahine"} Sirf Byaj</span>
+                    <span className="tabular-nums">
+                      {formatINR(computedInterest)} ({effectiveRate}%)
+                    </span>
+                  </div>
                 </div>
               )}
-
-              <div className="mt-3 flex items-center justify-between rounded-xl bg-emerald-50 px-3 py-2.5 text-xs">
-                <span className="flex items-center gap-1.5 font-semibold text-[#064E3B]">
-                  <Calculator className="h-3.5 w-3.5 text-[#10B981]" />
-                  Har {frequency === "weekly" ? "Hafte" : "Mahine"} Lena Hai
-                </span>
-                <span className="font-extrabold text-[#064E3B] tabular-nums">
-                  {formatINR(computedInterest)}{" "}
-                  <span className="font-semibold text-emerald-700/80">
-                    ({effectiveRate}%)
-                  </span>
-                </span>
-              </div>
             </div>
 
             {/* Daily Late Penalty */}
@@ -441,7 +604,7 @@ export function BorrowerFormModal({
                     )} automatic judega (2 din late = ${formatINR(
                       penaltyNum * 2
                     )}).`
-                  : "Agar late penalty rakhni ho toh ₹50, ₹60 ya ₹100 select karein."}
+                  : "Late penalty rakhni ho toh ₹50, ₹60 ya ₹100 select karein."}
               </p>
             </div>
 

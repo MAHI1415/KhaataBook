@@ -3,12 +3,12 @@
 import { useEffect, useState } from "react";
 import {
   addFrequencyToDate,
-  calculateAccruedPenalty,
-  calculateBorrowerRecurringInterest,
   formatINR,
   formatShortDate,
+  getBorrowerCycleBreakdown,
   getOverdueDays,
   getTodayISO,
+  parseKistPlan,
 } from "@/lib/calculations";
 import { Borrower, RecordPaymentInput } from "@/types/khaata";
 import { AlertTriangle, CalendarArrowUp, CheckCircle2, X } from "lucide-react";
@@ -20,7 +20,7 @@ interface PaymentModalProps {
   onConfirm: (input: RecordPaymentInput) => Promise<void>;
 }
 
-type PaymentPreset = "interest" | "full_close" | "custom";
+type PaymentPreset = "kist" | "interest" | "full_close";
 
 export function PaymentModal({
   isOpen,
@@ -41,15 +41,23 @@ export function PaymentModal({
   useEffect(() => {
     if (!isOpen || !borrower) return;
     const today = getTodayISO();
-    const recurring = calculateBorrowerRecurringInterest(borrower);
-    const accruedPenalty = calculateAccruedPenalty(borrower, today);
-    setPreset("interest");
-    setInterestStr(String(recurring));
-    setPrincipalStr("0");
-    setPenaltyStr(String(accruedPenalty));
+    const breakdown = getBorrowerCycleBreakdown(borrower, today);
+    const kist = parseKistPlan(borrower);
+
+    if (kist) {
+      setPreset("kist");
+      setInterestStr(String(breakdown.cycleInterestDue));
+      setPrincipalStr(String(breakdown.cyclePrincipalDue));
+      setNotes(`Kist ${kist.paidInstallments + 1}/${kist.totalInstallments}`);
+    } else {
+      setPreset("interest");
+      setInterestStr(String(breakdown.cycleInterestDue));
+      setPrincipalStr("0");
+      setNotes("");
+    }
+    setPenaltyStr(String(breakdown.accruedPenalty));
     setPaymentDate(today);
     setAdvanceDueDate(true);
-    setNotes("");
     setError(null);
     setSubmitting(false);
   }, [isOpen, borrower]);
@@ -57,28 +65,30 @@ export function PaymentModal({
   if (!isOpen || !borrower) return null;
 
   const today = getTodayISO();
-  const recurringInterest = calculateBorrowerRecurringInterest(borrower);
-  const accruedPenalty = calculateAccruedPenalty(borrower, today);
+  const breakdown = getBorrowerCycleBreakdown(borrower, today);
+  const kist = parseKistPlan(borrower);
   const lateDays = getOverdueDays(borrower, today);
 
   const handlePresetChange = (next: PaymentPreset) => {
     setPreset(next);
-    if (next === "interest") {
-      setInterestStr(String(recurringInterest));
-      setPrincipalStr("0");
-      setPenaltyStr(String(accruedPenalty));
+    if (next === "kist" && kist) {
+      setInterestStr(String(breakdown.cycleInterestDue));
+      setPrincipalStr(String(breakdown.cyclePrincipalDue));
+      setPenaltyStr(String(breakdown.accruedPenalty));
       setAdvanceDueDate(true);
-    } else if (next === "full_close") {
-      setInterestStr(String(recurringInterest));
+      setNotes(`Kist ${kist.paidInstallments + 1}/${kist.totalInstallments}`);
+    } else if (next === "interest") {
+      setInterestStr(String(breakdown.cycleInterestDue));
+      setPrincipalStr("0");
+      setPenaltyStr(String(breakdown.accruedPenalty));
+      setAdvanceDueDate(true);
+      setNotes("");
+    } else {
+      setInterestStr(String(breakdown.cycleInterestDue));
       setPrincipalStr(String(borrower.remaining_principal));
-      setPenaltyStr(String(accruedPenalty));
+      setPenaltyStr(String(breakdown.accruedPenalty));
       setAdvanceDueDate(false);
       setNotes("Full account settled (ek saath chukta)");
-    } else {
-      setInterestStr(String(recurringInterest));
-      setPrincipalStr("0");
-      setPenaltyStr(String(accruedPenalty));
-      setAdvanceDueDate(true);
     }
   };
 
@@ -152,10 +162,13 @@ export function PaymentModal({
               Mark Payment Received
             </h2>
             <p className="text-xs text-slate-500">
-              {borrower.name} • Baaki Principal{" "}
+              {borrower.name} • Baaki Mool{" "}
               <span className="font-bold text-[#0F172A]">
                 {formatINR(borrower.remaining_principal)}
               </span>
+              {kist
+                ? ` • Kist ${kist.paidInstallments + 1}/${kist.totalInstallments}`
+                : ""}
             </p>
           </div>
           <button
@@ -176,32 +189,60 @@ export function PaymentModal({
               </div>
             )}
 
-            {/* Quick 1-Tap Presets */}
+            {/* Quick Presets */}
             <div>
               <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600">
                 Select Payment Type
               </label>
               <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1">
-                {(
-                  [
-                    { id: "interest", label: "Sirf Byaj" },
-                    { id: "full_close", label: "Full Close ✓" },
-                    { id: "custom", label: "Custom" },
-                  ] as const
-                ).map((item) => (
+                {kist && (
                   <button
-                    key={item.id}
                     type="button"
-                    onClick={() => handlePresetChange(item.id)}
+                    onClick={() => handlePresetChange("kist")}
                     className={`min-h-[40px] rounded-lg px-2 text-xs font-bold transition ${
-                      preset === item.id
+                      preset === "kist"
                         ? "bg-[#064E3B] text-white shadow-sm"
                         : "text-slate-600 hover:text-[#0F172A]"
                     }`}
                   >
-                    {item.label}
+                    1 Kist ({formatINR(breakdown.cycleTotalDue)})
                   </button>
-                ))}
+                )}
+                <button
+                  type="button"
+                  onClick={() => handlePresetChange("interest")}
+                  className={`min-h-[40px] rounded-lg px-2 text-xs font-bold transition ${
+                    preset === "interest"
+                      ? "bg-[#064E3B] text-white shadow-sm"
+                      : "text-slate-600 hover:text-[#0F172A]"
+                  }`}
+                >
+                  Sirf Byaj
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePresetChange("full_close")}
+                  className={`min-h-[40px] rounded-lg px-2 text-xs font-bold transition ${
+                    preset === "full_close"
+                      ? "bg-[#064E3B] text-white shadow-sm"
+                      : "text-slate-600 hover:text-[#0F172A]"
+                  }`}
+                >
+                  Full Close ✓
+                </button>
+                {!kist && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreset("interest");
+                      setInterestStr(String(breakdown.cycleInterestDue));
+                      setPrincipalStr("0");
+                    }}
+                    className="min-h-[40px] rounded-lg px-2 text-xs font-bold text-slate-600 hover:text-[#0F172A]"
+                  >
+                    Reset
+                  </button>
+                )}
               </div>
             </div>
 
@@ -209,31 +250,7 @@ export function PaymentModal({
               <div>
                 <div className="mb-1 flex items-center justify-between">
                   <label className="text-xs font-bold uppercase tracking-wide text-slate-600">
-                    Interest / Extra (₹)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setInterestStr(String(recurringInterest))}
-                    className="text-[11px] font-bold text-[#064E3B] hover:underline"
-                  >
-                    Due: {formatINR(recurringInterest)}
-                  </button>
-                </div>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  step="any"
-                  value={interestStr}
-                  onChange={(e) => setInterestStr(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-base font-bold text-[#064E3B] tabular-nums outline-none focus:border-[#064E3B] focus:bg-white focus:ring-2 focus:ring-emerald-500/20"
-                />
-              </div>
-
-              <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="text-xs font-bold uppercase tracking-wide text-slate-600">
-                    Principal Repaid (₹)
+                    Mool / Principal (₹)
                   </label>
                   <button
                     type="button"
@@ -256,16 +273,43 @@ export function PaymentModal({
                   className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-base font-bold text-[#0F172A] tabular-nums outline-none focus:border-[#064E3B] focus:bg-white focus:ring-2 focus:ring-emerald-500/20"
                 />
               </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                    Byaj / Interest (₹)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInterestStr(String(breakdown.cycleInterestDue))
+                    }
+                    className="text-[11px] font-bold text-[#064E3B] hover:underline"
+                  >
+                    Cycle: {formatINR(breakdown.cycleInterestDue)}
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
+                  value={interestStr}
+                  onChange={(e) => setInterestStr(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-base font-bold text-[#064E3B] tabular-nums outline-none focus:border-[#064E3B] focus:bg-white focus:ring-2 focus:ring-emerald-500/20"
+                />
+              </div>
             </div>
 
-            {(accruedPenalty > 0 || borrower.daily_penalty_amount > 0) && (
+            {(breakdown.accruedPenalty > 0 ||
+              borrower.daily_penalty_amount > 0) && (
               <div className="rounded-2xl border border-rose-200/80 bg-rose-50/50 p-3">
                 <div className="mb-1 flex items-center justify-between">
                   <label className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-rose-800">
                     <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
                     Late Penalty (₹)
                   </label>
-                  {accruedPenalty > 0 && (
+                  {breakdown.accruedPenalty > 0 && (
                     <button
                       type="button"
                       onClick={() => setPenaltyStr("0")}
@@ -288,7 +332,7 @@ export function PaymentModal({
                   <p className="mt-1 text-[11px] text-rose-700">
                     {lateDays} days late ×{" "}
                     {formatINR(borrower.daily_penalty_amount)}/day ={" "}
-                    {formatINR(accruedPenalty)}
+                    {formatINR(breakdown.accruedPenalty)}
                   </p>
                 )}
               </div>
@@ -368,12 +412,19 @@ export function PaymentModal({
                   {formatINR(totalPayment)}
                 </span>
               </div>
-              <div className="mt-1.5 flex items-center justify-between text-slate-300">
+              <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
+                <span>Split</span>
+                <span>
+                  Mool {formatINR(principalAmt)} + Byaj {formatINR(interestAmt)}
+                  {penaltyAmt > 0 ? ` + Pen ${formatINR(penaltyAmt)}` : ""}
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-center justify-between border-t border-slate-800 pt-1.5 text-slate-300">
                 <span>Account Status After</span>
                 <span className="font-bold text-white tabular-nums">
                   {projectedRemaining === 0
                     ? "✓ Account Closed (Settled)"
-                    : `Baaki: ${formatINR(projectedRemaining)}`}
+                    : `Baaki Mool: ${formatINR(projectedRemaining)}`}
                 </span>
               </div>
             </div>

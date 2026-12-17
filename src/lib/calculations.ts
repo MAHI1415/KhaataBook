@@ -1,9 +1,12 @@
 import {
   Borrower,
+  BorrowerCycleBreakdown,
   BorrowerStatus,
   CollectionFrequency,
   DashboardSummary,
+  DayForecast,
   InterestType,
+  KistPlan,
   Transaction,
   WeekdayKey,
 } from "@/types/khaata";
@@ -25,26 +28,119 @@ export const WEEKDAYS: WeekdayOption[] = [
   { key: "sun", short: "Sun", full: "Sunday", dayIndex: 0 },
 ];
 
-export function getWeekdayInfo(dateStr: string | null | undefined): WeekdayOption {
-  if (!dateStr) return WEEKDAYS[0];
-  const idx = parseISODate(dateStr).getDay();
-  return WEEKDAYS.find((w) => w.dayIndex === idx) || WEEKDAYS[0];
-}
+const KIST_TAG_REGEX = /\[KIST:(\d+):([\d.]+)\]\s*/i;
 
-export function getWeekdayKey(dateStr: string | null | undefined): WeekdayKey {
-  return getWeekdayInfo(dateStr).key;
-}
-
-export function getNextDateForWeekday(
-  targetDayIndex: number,
-  fromISO: string = getTodayISO()
+export function encodeKistNotes(
+  userNotes: string,
+  kist?: { totalInstallments: number; installmentAmount: number } | null
 ): string {
-  const base = parseISODate(fromISO);
-  const currentDay = base.getDay();
-  let diff = (targetDayIndex - currentDay + 7) % 7;
-  if (diff === 0) diff = 7;
-  base.setDate(base.getDate() + diff);
-  return toISODate(base);
+  const clean = stripKistTag(userNotes);
+  if (
+    !kist ||
+    kist.totalInstallments <= 0 ||
+    kist.installmentAmount <= 0
+  ) {
+    return clean;
+  }
+  const tag = `[KIST:${Math.round(kist.totalInstallments)}:${
+    Math.round(kist.installmentAmount * 100) / 100
+  }]`;
+  return clean ? `${tag} ${clean}` : tag;
+}
+
+export function stripKistTag(notes: string | null | undefined): string {
+  if (!notes) return "";
+  return notes.replace(KIST_TAG_REGEX, "").trim();
+}
+
+export function calculateKistFromInputs(params: {
+  principal: number;
+  totalInstallments: number;
+  installmentAmount: number;
+}): {
+  principalPerKist: number;
+  interestPerKist: number;
+  totalExpectedReturn: number;
+  totalExpectedInterest: number;
+} {
+  const principal = Math.max(0, Number(params.principal) || 0);
+  const count = Math.max(1, Math.round(Number(params.totalInstallments) || 1));
+  const perKist = Math.max(0, Number(params.installmentAmount) || 0);
+
+  const totalExpectedReturn = Math.round(count * perKist * 100) / 100;
+  const totalExpectedInterest =
+    Math.max(0, Math.round((totalExpectedReturn - principal) * 100) / 100);
+  const principalPerKist = Math.round((principal / count) * 100) / 100;
+  const interestPerKist =
+    Math.max(0, Math.round((perKist - principalPerKist) * 100) / 100);
+
+  return {
+    principalPerKist,
+    interestPerKist,
+    totalExpectedReturn,
+    totalExpectedInterest,
+  };
+}
+
+export function parseKistPlan(borrower: Borrower): KistPlan | null {
+  if (!borrower.notes) return null;
+  const match = borrower.notes.match(KIST_TAG_REGEX);
+  if (!match) return null;
+
+  const totalInstallments = Math.max(1, parseInt(match[1], 10) || 1);
+  const installmentAmount = Math.max(0, parseFloat(match[2]) || 0);
+  if (installmentAmount <= 0) return null;
+
+  const {
+    principalPerKist,
+    interestPerKist,
+    totalExpectedReturn,
+    totalExpectedInterest,
+  } = calculateKistFromInputs({
+    principal: borrower.principal_amount,
+    totalInstallments,
+    installmentAmount,
+  });
+
+  const remainingInstallments =
+    borrower.remaining_principal <= 0
+      ? 0
+      : principalPerKist > 0
+        ? Math.min(
+            totalInstallments,
+            Math.max(
+              1,
+              Math.ceil((borrower.remaining_principal - 0.5) / principalPerKist)
+            )
+          )
+        : totalInstallments;
+
+  const paidInstallments = Math.max(
+    0,
+    totalInstallments - remainingInstallments
+  );
+  const remainingInterestExpected =
+    Math.round(remainingInstallments * interestPerKist * 100) / 100;
+  const totalRemainingPayable =
+    borrower.remaining_principal <= 0
+      ? 0
+      : Math.round(
+          (borrower.remaining_principal + remainingInterestExpected) * 100
+        ) / 100;
+
+  return {
+    isKist: true,
+    totalInstallments,
+    installmentAmount,
+    principalPerKist,
+    interestPerKist,
+    paidInstallments,
+    remainingInstallments,
+    totalExpectedReturn,
+    totalExpectedInterest,
+    remainingInterestExpected,
+    totalRemainingPayable,
+  };
 }
 
 export function getTodayISO(): string {
@@ -95,6 +191,28 @@ export function addFrequencyToDate(
   return toISODate(d);
 }
 
+export function getWeekdayInfo(dateStr: string | null | undefined): WeekdayOption {
+  if (!dateStr) return WEEKDAYS[0];
+  const idx = parseISODate(dateStr).getDay();
+  return WEEKDAYS.find((w) => w.dayIndex === idx) || WEEKDAYS[0];
+}
+
+export function getWeekdayKey(dateStr: string | null | undefined): WeekdayKey {
+  return getWeekdayInfo(dateStr).key;
+}
+
+export function getNextDateForWeekday(
+  targetDayIndex: number,
+  fromISO: string = getTodayISO()
+): string {
+  const base = parseISODate(fromISO);
+  const currentDay = base.getDay();
+  let diff = (targetDayIndex - currentDay + 7) % 7;
+  if (diff === 0) diff = 7;
+  base.setDate(base.getDate() + diff);
+  return toISODate(base);
+}
+
 export function daysBetween(fromISO: string, toISO: string): number {
   const a = parseISODate(fromISO);
   const b = parseISODate(toISO);
@@ -118,6 +236,10 @@ export function calculateRecurringInterestFromValues(params: {
 }
 
 export function calculateBorrowerRecurringInterest(borrower: Borrower): number {
+  const kist = parseKistPlan(borrower);
+  if (kist) {
+    return borrower.remaining_principal <= 0 ? 0 : kist.interestPerKist;
+  }
   return calculateRecurringInterestFromValues({
     principal: borrower.remaining_principal,
     interestType: borrower.interest_type,
@@ -143,6 +265,53 @@ export function calculateAccruedPenalty(
   if (lateDays <= 0) return 0;
   const perDay = Math.max(0, Number(borrower.daily_penalty_amount) || 0);
   return Math.round(lateDays * perDay * 100) / 100;
+}
+
+export function getBorrowerCycleBreakdown(
+  borrower: Borrower,
+  todayISO: string = getTodayISO()
+): BorrowerCycleBreakdown {
+  if (borrower.remaining_principal <= 0) {
+    return {
+      cyclePrincipalDue: 0,
+      cycleInterestDue: 0,
+      cycleTotalDue: 0,
+      accruedPenalty: 0,
+      totalDueWithPenalty: 0,
+    };
+  }
+
+  const kist = parseKistPlan(borrower);
+  const accruedPenalty = calculateAccruedPenalty(borrower, todayISO);
+
+  if (kist) {
+    const isLastKist =
+      borrower.remaining_principal <= kist.principalPerKist + 1;
+    const cyclePrincipalDue = isLastKist
+      ? borrower.remaining_principal
+      : Math.min(borrower.remaining_principal, kist.principalPerKist);
+    const cycleInterestDue = kist.interestPerKist;
+    const cycleTotalDue =
+      Math.round((cyclePrincipalDue + cycleInterestDue) * 100) / 100;
+    return {
+      cyclePrincipalDue,
+      cycleInterestDue,
+      cycleTotalDue,
+      accruedPenalty,
+      totalDueWithPenalty:
+        Math.round((cycleTotalDue + accruedPenalty) * 100) / 100,
+    };
+  }
+
+  const cycleInterestDue = calculateBorrowerRecurringInterest(borrower);
+  return {
+    cyclePrincipalDue: 0,
+    cycleInterestDue,
+    cycleTotalDue: cycleInterestDue,
+    accruedPenalty,
+    totalDueWithPenalty:
+      Math.round((cycleInterestDue + accruedPenalty) * 100) / 100,
+  };
 }
 
 export function getBorrowerStatus(
@@ -247,25 +416,42 @@ export function buildWhatsAppReminderUrl(
   todayISO: string = getTodayISO()
 ): string {
   const phone = normalizePhoneForWhatsApp(borrower.phone);
-  const dueAmount = calculateBorrowerRecurringInterest(borrower);
-  const penalty = calculateAccruedPenalty(borrower, todayISO);
+  const breakdown = getBorrowerCycleBreakdown(borrower, todayISO);
+  const kist = parseKistPlan(borrower);
   const lateDays = getOverdueDays(borrower, todayISO);
   const freqLabel = borrower.frequency === "weekly" ? "weekly" : "monthly";
 
   let dueText: string;
   if (borrower.remaining_principal <= 0) {
     dueText = "your account is fully settled";
-  } else if (penalty > 0) {
-    dueText = `your ${freqLabel} installment of ${formatINR(
-      dueAmount
+  } else if (kist) {
+    const splitText = `${formatINR(breakdown.cycleTotalDue)} (${formatINR(
+      breakdown.cyclePrincipalDue
+    )} mool + ${formatINR(breakdown.cycleInterestDue)} byaj)`;
+    if (breakdown.accruedPenalty > 0) {
+      dueText = `your ${freqLabel} kist of ${splitText} was due on ${formatShortDate(
+        borrower.next_due_date
+      )} (${lateDays} days late). With ${formatINR(
+        breakdown.accruedPenalty
+      )} late penalty, total due is ${formatINR(
+        breakdown.totalDueWithPenalty
+      )}`;
+    } else {
+      dueText = `your ${freqLabel} kist (${kist.paidInstallments + 1}/${
+        kist.totalInstallments
+      }) of ${splitText} is due on ${formatShortDate(borrower.next_due_date)}`;
+    }
+  } else if (breakdown.accruedPenalty > 0) {
+    dueText = `your ${freqLabel} interest of ${formatINR(
+      breakdown.cycleInterestDue
     )} was due on ${formatShortDate(
       borrower.next_due_date
     )} (${lateDays} days late). With ${formatINR(
-      penalty
-    )} late penalty, total due is ${formatINR(dueAmount + penalty)}`;
+      breakdown.accruedPenalty
+    )} late penalty, total due is ${formatINR(breakdown.totalDueWithPenalty)}`;
   } else {
-    dueText = `your ${freqLabel} installment of ${formatINR(
-      dueAmount
+    dueText = `your ${freqLabel} interest of ${formatINR(
+      breakdown.cycleInterestDue
     )} (on principal ${formatINR(
       borrower.remaining_principal
     )}) is due on ${formatShortDate(borrower.next_due_date)}`;
@@ -275,18 +461,57 @@ export function buildWhatsAppReminderUrl(
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 }
 
+export function calculateDailyForecasts(
+  borrowers: Borrower[],
+  todayISO: string = getTodayISO()
+): DayForecast[] {
+  const map = new Map<WeekdayKey, DayForecast>();
+  for (const w of WEEKDAYS) {
+    map.set(w.key, {
+      key: w.key,
+      short: w.short,
+      full: w.full,
+      dayIndex: w.dayIndex,
+      borrowerCount: 0,
+      expectedPrincipal: 0,
+      expectedInterest: 0,
+      expectedPenalty: 0,
+      expectedTotal: 0,
+    });
+  }
+
+  for (const b of borrowers) {
+    if (b.remaining_principal <= 0) continue;
+    const key = getWeekdayKey(b.next_due_date);
+    const entry = map.get(key);
+    if (!entry) continue;
+    const bd = getBorrowerCycleBreakdown(b, todayISO);
+    entry.borrowerCount += 1;
+    entry.expectedPrincipal += bd.cyclePrincipalDue;
+    entry.expectedInterest += bd.cycleInterestDue;
+    entry.expectedPenalty += bd.accruedPenalty;
+    entry.expectedTotal += bd.totalDueWithPenalty;
+  }
+
+  return WEEKDAYS.map((w) => map.get(w.key)!);
+}
+
 export function calculateDashboardSummary(
   borrowers: Borrower[],
   todayISO: string = getTodayISO()
 ): DashboardSummary {
   let totalPrincipalLent = 0;
   let totalRemainingPrincipal = 0;
+  let expectedCyclePrincipal = 0;
+  let expectedCycleInterest = 0;
   let expectedMonthlyInterest = 0;
   let expectedWeeklyInterest = 0;
   let totalInterestCollected = 0;
   let totalPrincipalCollected = 0;
   let totalPenaltyCollected = 0;
   let pendingDuesAmount = 0;
+  let pendingPrincipalDues = 0;
+  let pendingInterestDues = 0;
   let pendingPenaltyAmount = 0;
   let pendingDuesCount = 0;
   let overdueCount = 0;
@@ -303,24 +528,30 @@ export function calculateDashboardSummary(
 
     if (b.remaining_principal > 0) {
       activeCount += 1;
-      const recurring = calculateBorrowerRecurringInterest(b);
+      const bd = getBorrowerCycleBreakdown(b, todayISO);
+      expectedCyclePrincipal += bd.cyclePrincipalDue;
+      expectedCycleInterest += bd.cycleInterestDue;
+
       if (b.frequency === "monthly") {
-        expectedMonthlyInterest += recurring;
+        expectedMonthlyInterest += bd.cycleInterestDue;
       } else {
-        expectedWeeklyInterest += recurring;
+        expectedWeeklyInterest += bd.cycleInterestDue;
       }
 
       const status = getBorrowerStatus(b, todayISO);
       if (status === "overdue") {
-        const penalty = calculateAccruedPenalty(b, todayISO);
         overdueCount += 1;
         pendingDuesCount += 1;
-        pendingPenaltyAmount += penalty;
-        pendingDuesAmount += recurring + penalty;
+        pendingPrincipalDues += bd.cyclePrincipalDue;
+        pendingInterestDues += bd.cycleInterestDue;
+        pendingPenaltyAmount += bd.accruedPenalty;
+        pendingDuesAmount += bd.totalDueWithPenalty;
       } else if (status === "due_today") {
         dueTodayCount += 1;
         pendingDuesCount += 1;
-        pendingDuesAmount += recurring;
+        pendingPrincipalDues += bd.cyclePrincipalDue;
+        pendingInterestDues += bd.cycleInterestDue;
+        pendingDuesAmount += bd.cycleTotalDue;
       }
     } else {
       settledCount += 1;
@@ -330,6 +561,9 @@ export function calculateDashboardSummary(
   return {
     totalPrincipalLent,
     totalRemainingPrincipal,
+    expectedCycleTotal: expectedCyclePrincipal + expectedCycleInterest,
+    expectedCyclePrincipal,
+    expectedCycleInterest,
     expectedMonthlyInterest,
     expectedWeeklyInterest,
     totalExpectedInterestNormalizedMonthly:
@@ -340,6 +574,8 @@ export function calculateDashboardSummary(
     totalPrincipalCollected,
     totalPenaltyCollected,
     pendingDuesAmount,
+    pendingPrincipalDues,
+    pendingInterestDues,
     pendingPenaltyAmount,
     pendingDuesCount,
     overdueCount,
@@ -368,12 +604,14 @@ export function exportKhaataToCSV(
       "Name",
       "Phone",
       "Status",
+      "Plan Type",
       "Frequency",
+      "Collection Day",
       "Original Principal (INR)",
       "Remaining Principal (INR)",
-      "Interest Type",
-      "Rate (%)",
-      "Recurring Interest (INR)",
+      "Principal Per Cycle (INR)",
+      "Interest Per Cycle (INR)",
+      "Total Kist Per Cycle (INR)",
       "Daily Late Penalty (INR/day)",
       "Current Accrued Penalty (INR)",
       "Total Interest Collected (INR)",
@@ -390,28 +628,35 @@ export function exportKhaataToCSV(
 
   for (const b of borrowers) {
     const badge = getBorrowerBadgeInfo(b, todayISO);
-    const recurring = calculateBorrowerRecurringInterest(b);
-    const penalty = calculateAccruedPenalty(b, todayISO);
+    const bd = getBorrowerCycleBreakdown(b, todayISO);
+    const kist = parseKistPlan(b);
+    const dueDay = getWeekdayInfo(b.next_due_date);
     lines.push(
       [
         b.name,
         b.phone,
         `${badge.label} (${badge.detail})`,
+        kist
+          ? `Kist (${kist.paidInstallments}/${kist.totalInstallments})`
+          : b.interest_type === "fixed"
+            ? "Fixed Extra"
+            : `${b.interest_rate}% Rate`,
         b.frequency,
+        dueDay.full,
         b.principal_amount,
         b.remaining_principal,
-        b.interest_type,
-        b.interest_type === "rate" ? b.interest_rate : "",
-        recurring,
+        bd.cyclePrincipalDue,
+        bd.cycleInterestDue,
+        bd.cycleTotalDue,
         b.daily_penalty_amount || 0,
-        penalty,
+        bd.accruedPenalty,
         b.total_interest_collected,
         b.total_principal_collected,
         b.total_penalty_collected || 0,
         b.start_date,
         b.next_due_date,
         b.last_payment_date || "",
-        b.notes,
+        stripKistTag(b.notes),
       ]
         .map(csvCell)
         .join(",")

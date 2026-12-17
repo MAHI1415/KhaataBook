@@ -9,11 +9,12 @@ import { PaymentModal } from "@/components/PaymentModal";
 import { SetupGuideModal } from "@/components/SetupGuideModal";
 import { SummaryGrid } from "@/components/SummaryGrid";
 import {
-  calculateBorrowerRecurringInterest,
+  calculateDailyForecasts,
   calculateDashboardSummary,
   exportKhaataToCSV,
   formatINR,
   formatShortDate,
+  getBorrowerCycleBreakdown,
   getBorrowerStatus,
   getTodayISO,
   getWeekdayInfo,
@@ -36,7 +37,6 @@ import {
   FilterTab,
   RecordPaymentInput,
   Transaction,
-  WeekdayKey,
 } from "@/types/khaata";
 import {
   AlertTriangle,
@@ -73,6 +73,7 @@ export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
   const [activeDay, setActiveDay] = useState<DayFilter>("all");
+  const [showDailyForecast, setShowDailyForecast] = useState(false);
   const [showSettledSection, setShowSettledSection] = useState(true);
   const [showDayHistory, setShowDayHistory] = useState(true);
 
@@ -120,24 +121,10 @@ export default function HomePage() {
     [borrowers, todayISO]
   );
 
-  const dayCounts = useMemo(() => {
-    const counts: Record<WeekdayKey, number> = {
-      mon: 0,
-      tue: 0,
-      wed: 0,
-      thu: 0,
-      fri: 0,
-      sat: 0,
-      sun: 0,
-    };
-    for (const b of borrowers) {
-      if (b.remaining_principal > 0) {
-        const key = getWeekdayKey(b.next_due_date);
-        counts[key] += 1;
-      }
-    }
-    return counts;
-  }, [borrowers]);
+  const dailyForecasts = useMemo(
+    () => calculateDailyForecasts(borrowers, todayISO),
+    [borrowers, todayISO]
+  );
 
   const dayFilteredBorrowers = useMemo(() => {
     if (activeDay === "all") return borrowers;
@@ -222,13 +209,18 @@ export default function HomePage() {
       .filter((tx) => dayIds.has(tx.borrower_id))
       .sort((a, b) => b.payment_date.localeCompare(a.payment_date));
 
-    let totalPrincipal = 0;
-    let totalInterestDue = 0;
+    let totalRemainingPrincipal = 0;
+    let expectedCyclePrincipal = 0;
+    let expectedCycleInterest = 0;
+    let expectedPenalty = 0;
     let totalCollected = 0;
     for (const b of dayFilteredBorrowers) {
-      totalPrincipal += b.remaining_principal;
+      totalRemainingPrincipal += b.remaining_principal;
       if (b.remaining_principal > 0) {
-        totalInterestDue += calculateBorrowerRecurringInterest(b);
+        const bd = getBorrowerCycleBreakdown(b, todayISO);
+        expectedCyclePrincipal += bd.cyclePrincipalDue;
+        expectedCycleInterest += bd.cycleInterestDue;
+        expectedPenalty += bd.accruedPenalty;
       }
       totalCollected +=
         b.total_interest_collected +
@@ -239,13 +231,17 @@ export default function HomePage() {
     return {
       weekday,
       borrowerCount: dayFilteredBorrowers.length,
-      totalPrincipal,
-      totalInterestDue,
+      totalRemainingPrincipal,
+      expectedCyclePrincipal,
+      expectedCycleInterest,
+      expectedPenalty,
+      expectedCycleTotal:
+        expectedCyclePrincipal + expectedCycleInterest + expectedPenalty,
       totalCollected,
       dayTxs,
       borrowerMap,
     };
-  }, [activeDay, dayFilteredBorrowers, transactions]);
+  }, [activeDay, dayFilteredBorrowers, transactions, todayISO]);
 
   const handleSaveBorrower = async (values: BorrowerFormValues) => {
     if (editingBorrower) {
@@ -410,7 +406,7 @@ export default function HomePage() {
 
         <SummaryGrid summary={summary} />
 
-        {/* Monday to Sunday Collection Day Strip */}
+        {/* Monday to Sunday Collection Day Strip + Har Din Ka Hisab */}
         <section
           aria-label="Filter by collection day (Monday to Sunday)"
           className="rounded-2xl border border-slate-200/80 bg-white p-3 shadow-card"
@@ -418,17 +414,28 @@ export default function HomePage() {
           <div className="mb-2 flex items-center justify-between px-0.5">
             <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
               <CalendarDays className="h-3.5 w-3.5 text-[#064E3B]" />
-              Day-Wise Khaata (Mon – Sun)
+              Har Din Ka Hisab (Mon – Sun)
             </span>
-            {activeDay !== "all" && (
-              <button
-                type="button"
-                onClick={() => setActiveDay("all")}
-                className="text-[11px] font-bold text-[#064E3B] hover:underline"
-              >
-                Show All Days
-              </button>
-            )}
+            <div className="flex items-center gap-2.5">
+              {borrowers.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowDailyForecast((v) => !v)}
+                  className="text-[11px] font-bold text-[#064E3B] hover:underline"
+                >
+                  {showDailyForecast ? "Hide 7-Day Sheet" : "7-Day Sheet"}
+                </button>
+              )}
+              {activeDay !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setActiveDay("all")}
+                  className="text-[11px] font-bold text-amber-700 hover:underline"
+                >
+                  All Days
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -444,10 +451,9 @@ export default function HomePage() {
               All Days
             </button>
 
-            {WEEKDAYS.map((day) => {
+            {dailyForecasts.map((day) => {
               const isSelected = activeDay === day.key;
               const isToday = todayWeekdayKey === day.key;
-              const count = dayCounts[day.key];
               return (
                 <button
                   key={day.key}
@@ -462,7 +468,7 @@ export default function HomePage() {
                   }`}
                 >
                   <span>{day.short}</span>
-                  {count > 0 && (
+                  {day.borrowerCount > 0 && (
                     <span
                       className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
                         isSelected
@@ -470,16 +476,68 @@ export default function HomePage() {
                           : "bg-slate-100 text-slate-700"
                       }`}
                     >
-                      {count}
+                      {day.borrowerCount}
                     </span>
                   )}
                 </button>
               );
             })}
           </div>
+
+          {/* 7-Day Daily Expected Collection Breakdown (Mool + Byaj separated) */}
+          {showDailyForecast && (
+            <div className="mt-3 space-y-1.5 border-t border-slate-100 pt-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Kis Din Kitna Paisa Aayega (Mool + Byaj Alag)
+              </p>
+              {dailyForecasts.map((day) => {
+                const isToday = todayWeekdayKey === day.key;
+                return (
+                  <button
+                    key={day.key}
+                    type="button"
+                    onClick={() => {
+                      setActiveDay(day.key);
+                      setShowDailyForecast(false);
+                    }}
+                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition ${
+                      day.borrowerCount > 0
+                        ? isToday
+                          ? "bg-emerald-50 ring-1 ring-emerald-200"
+                          : "bg-slate-50 hover:bg-slate-100"
+                        : "bg-slate-50/40 opacity-60"
+                    }`}
+                  >
+                    <div>
+                      <p className="font-bold text-[#0F172A]">
+                        {day.full}{" "}
+                        {isToday && (
+                          <span className="ml-1 rounded bg-[#064E3B] px-1.5 py-0.5 text-[9px] font-bold text-white">
+                            TODAY
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-[11px] text-slate-500 tabular-nums">
+                        {day.borrowerCount}{" "}
+                        {day.borrowerCount === 1 ? "person" : "log"} • Mool{" "}
+                        {formatINR(day.expectedPrincipal)} + Byaj{" "}
+                        {formatINR(day.expectedInterest)}
+                        {day.expectedPenalty > 0
+                          ? ` + Pen ${formatINR(day.expectedPenalty)}`
+                          : ""}
+                      </p>
+                    </div>
+                    <span className="font-extrabold text-[#064E3B] tabular-nums">
+                      {formatINR(day.expectedTotal)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
-        {/* Selected Day Summary Banner */}
+        {/* Selected Day Summary Banner (with Mool + Byaj split) */}
         {selectedDayInfo && (
           <section className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5">
             <div className="flex items-center justify-between">
@@ -490,20 +548,20 @@ export default function HomePage() {
                   {selectedDayInfo.borrowerCount === 1 ? "Person" : "Log"})
                 </h2>
                 <p className="text-[11px] font-medium text-emerald-900/80">
-                  Is din ke saare log aur unki payment history neeche hai
+                  Is din aane wala paisa — Mool aur Byaj alag
                 </p>
               </div>
               <span className="rounded-full bg-[#064E3B] px-2.5 py-1 text-[11px] font-bold text-white tabular-nums">
-                Due: {formatINR(selectedDayInfo.totalInterestDue)}
+                Aayega: {formatINR(selectedDayInfo.expectedCycleTotal)}
               </span>
             </div>
             <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-xl bg-white/90 p-2.5 text-xs">
               <div>
                 <p className="text-[10px] font-semibold uppercase text-slate-400">
-                  Baaki Mool
+                  {selectedDayInfo.weekday.short} Mool
                 </p>
                 <p className="font-extrabold text-[#0F172A] tabular-nums">
-                  {formatINR(selectedDayInfo.totalPrincipal)}
+                  {formatINR(selectedDayInfo.expectedCyclePrincipal)}
                 </p>
               </div>
               <div>
@@ -511,12 +569,12 @@ export default function HomePage() {
                   {selectedDayInfo.weekday.short} Byaj
                 </p>
                 <p className="font-extrabold text-[#064E3B] tabular-nums">
-                  {formatINR(selectedDayInfo.totalInterestDue)}
+                  {formatINR(selectedDayInfo.expectedCycleInterest)}
                 </p>
               </div>
               <div className="text-right">
                 <p className="text-[10px] font-semibold uppercase text-slate-400">
-                  Collected
+                  Total Mila
                 </p>
                 <p className="font-extrabold text-emerald-700 tabular-nums">
                   {formatINR(selectedDayInfo.totalCollected)}
@@ -568,7 +626,7 @@ export default function HomePage() {
                   : `Active Accounts — चालू खाते (${activeBorrowers.length})`}
               </h2>
               <span className="text-[11px] font-medium text-slate-400">
-                Tap for ledger
+                Tap card for Person Dashboard
               </span>
             </div>
 
@@ -592,7 +650,7 @@ export default function HomePage() {
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
                   {borrowers.length === 0
-                    ? "Tap + Add Borrower to record your first loan with fixed extra or % interest."
+                    ? "Tap + Add Borrower to record Kist (EMI) or interest loans with automatic Mool & Byaj split."
                     : "Try selecting All Days or adding a borrower for this day."}
                 </p>
                 {borrowers.length === 0 && (
@@ -623,7 +681,7 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* Combined Payment History for Selected Day (e.g. All 10 Monday Borrowers' History) */}
+        {/* Combined Payment History for Selected Day */}
         {selectedDayInfo && selectedDayInfo.dayTxs.length > 0 && (
           <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
             <button
@@ -653,10 +711,10 @@ export default function HomePage() {
                   const label = isDisb
                     ? "Loan Given"
                     : tx.type === "both"
-                      ? "Int + Principal"
+                      ? "Kist (Mool + Byaj)"
                       : tx.type === "principal"
-                        ? "Principal"
-                        : "Interest";
+                        ? "Mool"
+                        : "Byaj";
                   return (
                     <Link
                       key={tx.id}
@@ -670,8 +728,14 @@ export default function HomePage() {
                             {label}
                           </span>
                         </p>
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-[11px] text-slate-500 tabular-nums">
                           {formatShortDate(tx.payment_date)}
+                          {!isDisb &&
+                          (tx.principal_amount > 0 || tx.interest_amount > 0)
+                            ? ` • M:${formatINR(tx.principal_amount)} B:${formatINR(
+                                tx.interest_amount
+                              )}`
+                            : ""}
                           {tx.notes ? ` • ${tx.notes}` : ""}
                         </p>
                       </div>

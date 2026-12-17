@@ -4,13 +4,14 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   buildWhatsAppReminderUrl,
-  calculateAccruedPenalty,
-  calculateBorrowerRecurringInterest,
   formatINR,
   formatShortDate,
   getBorrowerBadgeInfo,
+  getBorrowerCycleBreakdown,
   getOverdueDays,
   getWeekdayInfo,
+  parseKistPlan,
+  stripKistTag,
 } from "@/lib/calculations";
 import { Borrower } from "@/types/khaata";
 import {
@@ -40,10 +41,11 @@ export function BorrowerCard({
   const [deleting, setDeleting] = useState(false);
 
   const badge = getBorrowerBadgeInfo(borrower, todayISO);
-  const recurringInterest = calculateBorrowerRecurringInterest(borrower);
-  const accruedPenalty = calculateAccruedPenalty(borrower, todayISO);
+  const breakdown = getBorrowerCycleBreakdown(borrower, todayISO);
+  const kist = parseKistPlan(borrower);
   const lateDays = getOverdueDays(borrower, todayISO);
   const dueDay = getWeekdayInfo(borrower.next_due_date);
+  const cleanNotes = stripKistTag(borrower.notes);
   const whatsappUrl = buildWhatsAppReminderUrl(borrower, todayISO);
   const isSettled = borrower.remaining_principal <= 0;
 
@@ -106,13 +108,18 @@ export function BorrowerCard({
               )}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <h3 className="truncate text-base font-bold text-[#0F172A]">
                   {borrower.name}
                 </h3>
                 <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
                   {borrower.frequency}
                 </span>
+                {kist && !isSettled && (
+                  <span className="shrink-0 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200">
+                    {kist.paidInstallments}/{kist.totalInstallments} Kist
+                  </span>
+                )}
                 {!isSettled && (
                   <span className="shrink-0 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-[#064E3B]">
                     {dueDay.short}
@@ -121,7 +128,7 @@ export function BorrowerCard({
               </div>
               <p className="mt-0.5 truncate text-xs font-medium text-slate-500 tabular-nums">
                 {borrower.phone}
-                {borrower.notes ? ` • ${borrower.notes}` : ""}
+                {cleanNotes ? ` • ${cleanNotes}` : ""}
               </p>
             </div>
           </div>
@@ -143,7 +150,7 @@ export function BorrowerCard({
           <div className="mt-3.5 grid grid-cols-3 gap-2 rounded-xl border border-slate-200/60 bg-white p-2.5">
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Given Loan
+                Given Mool
               </p>
               <p className="mt-0.5 text-sm font-bold text-slate-700 tabular-nums">
                 {formatINR(borrower.principal_amount)}
@@ -151,7 +158,7 @@ export function BorrowerCard({
             </div>
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Profit Earned
+                Byaj Earned
               </p>
               <p className="mt-0.5 text-sm font-bold text-[#064E3B] tabular-nums">
                 +{formatINR(totalProfitEarned)}
@@ -169,43 +176,63 @@ export function BorrowerCard({
             </div>
           </div>
         ) : (
-          <div className="mt-3.5 grid grid-cols-3 gap-2 rounded-xl bg-slate-50/90 p-2.5">
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Baaki Mool
-              </p>
-              <p className="mt-0.5 text-sm font-bold text-[#0F172A] tabular-nums">
-                {formatINR(borrower.remaining_principal)}
-              </p>
+          <div className="mt-3.5 space-y-2 rounded-xl bg-slate-50/90 p-2.5">
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Baaki Mool
+                </p>
+                <p className="mt-0.5 text-sm font-bold text-[#0F172A] tabular-nums">
+                  {formatINR(borrower.remaining_principal)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  {kist
+                    ? `${
+                        borrower.frequency === "weekly" ? "Wkly" : "Mthly"
+                      } Kist`
+                    : borrower.frequency === "weekly"
+                      ? "Wkly Byaj"
+                      : "Mthly Byaj"}
+                </p>
+                <p className="mt-0.5 text-sm font-bold text-[#064E3B] tabular-nums">
+                  {formatINR(breakdown.cycleTotalDue)}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Next Due ({dueDay.short})
+                </p>
+                <p className="mt-0.5 text-sm font-bold text-slate-700 tabular-nums">
+                  {formatShortDate(borrower.next_due_date)}
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                {borrower.frequency === "weekly" ? "Wkly Byaj" : "Mthly Byaj"}
-              </p>
-              <p className="mt-0.5 text-sm font-bold text-[#064E3B] tabular-nums">
-                {formatINR(recurringInterest)}
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Next Due ({dueDay.short})
-              </p>
-              <p className="mt-0.5 text-sm font-bold text-slate-700 tabular-nums">
-                {formatShortDate(borrower.next_due_date)}
-              </p>
-            </div>
+
+            {kist && (
+              <div className="flex items-center justify-between border-t border-slate-200/70 pt-1.5 text-[11px] font-semibold text-slate-600 tabular-nums">
+                <span>
+                  Mool {formatINR(breakdown.cyclePrincipalDue)} + Byaj{" "}
+                  {formatINR(breakdown.cycleInterestDue)}
+                </span>
+                <span className="text-[#064E3B]">
+                  Total Baaki: {formatINR(kist.totalRemainingPayable)}
+                </span>
+              </div>
+            )}
           </div>
         )}
 
-        {accruedPenalty > 0 && (
+        {breakdown.accruedPenalty > 0 && (
           <div className="mt-2.5 flex items-center justify-between rounded-xl border border-rose-200/80 bg-rose-50 px-3 py-2 text-xs">
             <span className="flex items-center gap-1.5 font-bold text-rose-700">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
               {lateDays}d Late Penalty ({formatINR(borrower.daily_penalty_amount)}/d)
             </span>
             <span className="font-extrabold text-rose-800 tabular-nums">
-              +{formatINR(accruedPenalty)} (Due{" "}
-              {formatINR(recurringInterest + accruedPenalty)})
+              +{formatINR(breakdown.accruedPenalty)} (Due{" "}
+              {formatINR(breakdown.totalDueWithPenalty)})
             </span>
           </div>
         )}
