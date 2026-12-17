@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { BorrowerFormModal } from "@/components/BorrowerFormModal";
 import { EditTransactionModal } from "@/components/EditTransactionModal";
 import { PaymentModal, PaymentPreset } from "@/components/PaymentModal";
+import { PdfReportModal, PdfScope } from "@/components/PdfReportModal";
 import {
   buildWhatsAppReminderUrl,
   DEFAULT_COLLECTOR_NAME,
@@ -44,6 +45,7 @@ import {
   Calendar,
   CheckCircle2,
   Edit3,
+  FileText,
   MessageCircle,
   Phone,
   ShieldCheck,
@@ -67,6 +69,7 @@ export default function BorrowerDetailPage() {
   );
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [pdfScope, setPdfScope] = useState<PdfScope | null>(null);
   const [confirmDeleteBorrower, setConfirmDeleteBorrower] = useState(false);
   const [collectorName, setCollectorName] = useState(DEFAULT_COLLECTOR_NAME);
 
@@ -258,6 +261,21 @@ export default function BorrowerDetailPage() {
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                setPdfScope({
+                  type: "person",
+                  borrower,
+                  transactions,
+                })
+              }
+              aria-label="Download Person PDF"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-[#064E3B] hover:bg-emerald-100"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              PDF
+            </button>
             <button
               type="button"
               onClick={() => setIsEditOpen(true)}
@@ -784,6 +802,12 @@ export default function BorrowerDetailPage() {
         transaction={editingTx}
         onClose={() => setEditingTx(null)}
         onSave={handleUpdateTransaction}
+      />
+
+      <PdfReportModal
+        scope={pdfScope}
+        collectorName={collectorName}
+        onClose={() => setPdfScope(null)}
       />
     </div>
   );

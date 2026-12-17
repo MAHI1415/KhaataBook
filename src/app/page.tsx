@@ -6,6 +6,7 @@ import { BottomNav } from "@/components/BottomNav";
 import { BorrowerCard } from "@/components/BorrowerCard";
 import { BorrowerFormModal } from "@/components/BorrowerFormModal";
 import { PaymentModal } from "@/components/PaymentModal";
+import { PdfReportModal, PdfScope } from "@/components/PdfReportModal";
 import { RegisterTable } from "@/components/RegisterTable";
 import { SetupGuideModal } from "@/components/SetupGuideModal";
 import { SummaryGrid } from "@/components/SummaryGrid";
@@ -48,7 +49,7 @@ import {
   ChevronUp,
   Cloud,
   Database,
-  Download,
+  FileText,
   History,
   IndianRupee,
   LayoutGrid,
@@ -88,6 +89,8 @@ export default function HomePage() {
     null
   );
   const [isSetupOpen, setIsSetupOpen] = useState(false);
+  const [isPdfMenuOpen, setIsPdfMenuOpen] = useState(false);
+  const [pdfScope, setPdfScope] = useState<PdfScope | null>(null);
   const [collectorName, setCollectorName] = useState(DEFAULT_COLLECTOR_NAME);
 
   useEffect(() => {
@@ -375,12 +378,13 @@ export default function HomePage() {
 
               <button
                 type="button"
-                onClick={handleExportCSV}
-                title="Export CSV Backup"
-                aria-label="Export CSV Backup"
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50"
+                onClick={() => setIsPdfMenuOpen(true)}
+                title="Download PDF Report"
+                aria-label="Download PDF Report"
+                className="inline-flex h-9 items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-bold text-[#064E3B] transition hover:bg-emerald-100"
               >
-                <Download className="h-4 w-4" />
+                <FileText className="h-3.5 w-3.5" />
+                PDF
               </button>
             </div>
           </div>
@@ -573,9 +577,26 @@ export default function HomePage() {
                   Is din aane wala paisa — Mool aur Byaj alag
                 </p>
               </div>
-              <span className="rounded-full bg-[#064E3B] px-2.5 py-1 text-[11px] font-bold text-white tabular-nums">
-                Aayega: {formatINR(selectedDayInfo.expectedCycleTotal)}
-              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPdfScope({
+                      type: "day",
+                      dayKey: selectedDayInfo.weekday.key,
+                      borrowers,
+                      transactions,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-[#064E3B] ring-1 ring-emerald-300 hover:bg-emerald-100"
+                >
+                  <FileText className="h-3 w-3" />
+                  PDF
+                </button>
+                <span className="rounded-full bg-[#064E3B] px-2.5 py-1 text-[11px] font-bold text-white tabular-nums">
+                  Aayega: {formatINR(selectedDayInfo.expectedCycleTotal)}
+                </span>
+              </div>
             </div>
             <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-xl bg-white/90 p-2.5 text-xs">
               <div>
@@ -895,8 +916,108 @@ export default function HomePage() {
           setEditingBorrower(null);
           setIsFormOpen(true);
         }}
-        onExportCSV={handleExportCSV}
+        onOpenPdfMenu={() => setIsPdfMenuOpen(true)}
         onOpenSetup={() => setIsSetupOpen(true)}
+      />
+
+      {/* PDF Download Options Sheet */}
+      {isPdfMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-[2px] sm:items-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#0F172A]">
+                  Download PDF Report
+                </h2>
+                <p className="text-xs text-slate-500">
+                  सभी का, किसी एक दिन का, या किसी एक व्यक्ति की PDF बनाएं
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPdfMenuOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPdfMenuOpen(false);
+                  setPdfScope({
+                    type: "all",
+                    borrowers,
+                    transactions,
+                  });
+                }}
+                className="flex w-full items-center justify-between rounded-2xl bg-[#064E3B] p-4 text-left text-white shadow-sm hover:bg-[#047857]"
+              >
+                <div>
+                  <p className="text-sm font-extrabold">
+                    सभी का पूरा खाता (Full Week PDF)
+                  </p>
+                  <p className="text-[11px] text-emerald-100">
+                    All {borrowers.length} accounts + Mon–Sun register sheets
+                  </p>
+                </div>
+                <FileText className="h-5 w-5 text-emerald-200" />
+              </button>
+
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
+                <p className="text-xs font-bold text-[#0F172A]">
+                  किसी एक दिन (Day-Wise) की PDF डाउनलोड करें:
+                </p>
+                <div className="mt-2.5 grid grid-cols-4 gap-1.5">
+                  {WEEKDAYS.map((wd) => (
+                    <button
+                      key={wd.key}
+                      type="button"
+                      onClick={() => {
+                        setIsPdfMenuOpen(false);
+                        setPdfScope({
+                          type: "day",
+                          dayKey: wd.key,
+                          borrowers,
+                          transactions,
+                        });
+                      }}
+                      className="min-h-[38px] rounded-xl border border-slate-200 bg-white text-xs font-bold text-[#064E3B] hover:bg-emerald-50"
+                    >
+                      {wd.short} PDF
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-dashed border-slate-200 px-3.5 py-2.5 text-xs text-slate-500">
+                <span>किसी 1 Person की PDF के लिए उसके नाम पर टैप करें</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPdfMenuOpen(false);
+                    handleExportCSV();
+                  }}
+                  className="font-bold text-slate-600 underline"
+                >
+                  Excel/CSV
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <PdfReportModal
+        scope={pdfScope}
+        collectorName={collectorName}
+        onClose={() => setPdfScope(null)}
       />
 
       <BorrowerFormModal

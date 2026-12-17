@@ -1,16 +1,16 @@
 "use client";
 
-import { BookOpen, Download, Plus, Settings2 } from "lucide-react";
+import { BookOpen, FileText, Plus, Settings2 } from "lucide-react";
 
 interface BottomNavProps {
   onAddBorrower: () => void;
-  onExportCSV: () => void;
+  onOpenPdfMenu: () => void;
   onOpenSetup: () => void;
 }
 
 export function BottomNav({
   onAddBorrower,
-  onExportCSV,
+  onOpenPdfMenu,
   onOpenSetup,
 }: BottomNavProps) {
   return (
@@ -30,11 +30,11 @@ export function BottomNav({
 
         <button
           type="button"
-          onClick={onExportCSV}
+          onClick={onOpenPdfMenu}
           className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 px-3 text-slate-600 transition hover:text-[#0F172A]"
         >
-          <Download className="h-5 w-5" />
-          <span className="text-[11px] font-semibold">Export CSV</span>
+          <FileText className="h-5 w-5" />
+          <span className="text-[11px] font-semibold">PDF</span>
         </button>
 
         <button
