@@ -6,6 +6,7 @@ import { BottomNav } from "@/components/BottomNav";
 import { BorrowerCard } from "@/components/BorrowerCard";
 import { BorrowerFormModal } from "@/components/BorrowerFormModal";
 import { PaymentModal } from "@/components/PaymentModal";
+import { RegisterTable } from "@/components/RegisterTable";
 import { SetupGuideModal } from "@/components/SetupGuideModal";
 import { SummaryGrid } from "@/components/SummaryGrid";
 import {
@@ -49,9 +50,11 @@ import {
   Download,
   History,
   IndianRupee,
+  LayoutGrid,
   Plus,
   Search,
   ShieldCheck,
+  Table2,
   X,
 } from "lucide-react";
 
@@ -73,6 +76,7 @@ export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
   const [activeDay, setActiveDay] = useState<DayFilter>("all");
+  const [viewMode, setViewMode] = useState<"cards" | "register">("cards");
   const [showDailyForecast, setShowDailyForecast] = useState(false);
   const [showSettledSection, setShowSettledSection] = useState(true);
   const [showDayHistory, setShowDayHistory] = useState(true);
@@ -584,8 +588,8 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* Status Filter Chips */}
-        <section aria-label="Filter borrowers">
+        {/* Status Filter Chips + Cards / Register View Switcher */}
+        <section aria-label="Filter borrowers" className="space-y-2">
           <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
             {filterTabs.map((tab) => {
               const active = activeFilter === tab.id;
@@ -614,10 +618,60 @@ export default function HomePage() {
               );
             })}
           </div>
+
+          {borrowers.length > 0 && (
+            <div className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-white p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode("cards")}
+                className={`flex min-h-[34px] flex-1 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition ${
+                  viewMode === "cards"
+                    ? "bg-[#064E3B] text-white shadow-sm"
+                    : "text-slate-600 hover:text-[#0F172A]"
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Cards View
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("register")}
+                className={`flex min-h-[34px] flex-1 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition ${
+                  viewMode === "register"
+                    ? "bg-[#064E3B] text-white shadow-sm"
+                    : "text-slate-600 hover:text-[#0F172A]"
+                }`}
+              >
+                <Table2 className="h-3.5 w-3.5" />
+                Register Copy (1–10 Sheet)
+              </button>
+            </div>
+          )}
         </section>
 
+        {/* Register Copy Table View (Matches Notebook Layout) */}
+        {viewMode === "register" && !loading && (
+          <RegisterTable
+            borrowers={
+              activeFilter === "settled"
+                ? settledBorrowers
+                : activeFilter === "all"
+                  ? [...activeBorrowers, ...settledBorrowers]
+                  : activeBorrowers
+            }
+            transactions={transactions}
+            todayISO={todayISO}
+            title={
+              selectedDayInfo
+                ? `${selectedDayInfo.weekday.full} Register Sheet`
+                : "Khaata Register Sheet"
+            }
+            onQuickCollect={(b) => setCollectingBorrower(b)}
+          />
+        )}
+
         {/* Active Borrowers Section */}
-        {activeFilter !== "settled" && (
+        {viewMode === "cards" && activeFilter !== "settled" && (
           <section aria-label="Active borrowers" className="space-y-3">
             <div className="flex items-center justify-between px-0.5">
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -756,8 +810,9 @@ export default function HomePage() {
         )}
 
         {/* Separate Settled / Closed Accounts Section */}
-        {(activeFilter === "settled" ||
-          (activeFilter === "all" && settledBorrowers.length > 0)) && (
+        {viewMode === "cards" &&
+          (activeFilter === "settled" ||
+            (activeFilter === "all" && settledBorrowers.length > 0)) && (
           <section
             aria-label="Settled accounts"
             className="space-y-3 border-t border-slate-200/80 pt-4"

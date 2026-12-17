@@ -127,7 +127,7 @@ export function BorrowerCard({
                 )}
               </div>
               <p className="mt-0.5 truncate text-xs font-medium text-slate-500 tabular-nums">
-                {borrower.phone}
+                {borrower.phone ? borrower.phone : "No mobile"}
                 {cleanNotes ? ` • ${cleanNotes}` : ""}
               </p>
             </div>
@@ -265,16 +265,18 @@ export function BorrowerCard({
         </div>
       ) : (
         <div className="mt-3 flex items-center gap-2">
-          <a
-            href={`tel:${borrower.phone}`}
-            aria-label={`Call ${borrower.name}`}
-            className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 active:scale-[0.98]"
-          >
-            <Phone className="h-3.5 w-3.5 text-slate-500" />
-            Call
-          </a>
+          {borrower.phone && (
+            <a
+              href={`tel:${borrower.phone}`}
+              aria-label={`Call ${borrower.name}`}
+              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 active:scale-[0.98]"
+            >
+              <Phone className="h-3.5 w-3.5 text-slate-500" />
+              Call
+            </a>
+          )}
 
-          {!isSettled && (
+          {!isSettled && borrower.phone && (
             <a
               href={whatsappUrl}
               target="_blank"

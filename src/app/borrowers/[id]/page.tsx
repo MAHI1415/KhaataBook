@@ -217,7 +217,8 @@ export default function BorrowerDetailPage() {
                 {borrower.name}
               </h1>
               <p className="text-xs font-medium text-slate-500 tabular-nums">
-                {borrower.phone} • {dueDay.full}
+                {borrower.phone ? `${borrower.phone} • ` : ""}
+                {dueDay.full}
               </p>
             </div>
           </div>
@@ -506,25 +507,74 @@ export default function BorrowerDetailPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <a
-              href={`tel:${borrower.phone}`}
-              className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white text-xs font-bold text-slate-700 shadow-card transition hover:bg-slate-50"
-            >
-              <Phone className="h-4 w-4 text-slate-500" />
-              Call Borrower
-            </a>
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-[#064E3B] shadow-card transition hover:bg-emerald-100"
-            >
-              <MessageCircle className="h-4 w-4 text-[#10B981]" />
-              WhatsApp Reminder
-            </a>
-          </div>
+          {borrower.phone && (
+            <div className="grid grid-cols-2 gap-2.5">
+              <a
+                href={`tel:${borrower.phone}`}
+                className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white text-xs font-bold text-slate-700 shadow-card transition hover:bg-slate-50"
+              >
+                <Phone className="h-4 w-4 text-slate-500" />
+                Call Borrower
+              </a>
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-[#064E3B] shadow-card transition hover:bg-emerald-100"
+              >
+                <MessageCircle className="h-4 w-4 text-[#10B981]" />
+                WhatsApp Reminder
+              </a>
+            </div>
+          )}
         </section>
+
+        {/* 1-10 Kist Boxes Grid (Matching Notebook Register) */}
+        {kist && (() => {
+          const paymentList = [...transactions]
+            .filter((t) => t.type !== "disbursement")
+            .sort((a, b) => a.payment_date.localeCompare(b.payment_date));
+          const slots = Array.from({ length: kist.totalInstallments }, (_, i) => i);
+          return (
+            <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                  1 – {kist.totalInstallments} Kist Sheet
+                </h2>
+                <span className="text-[11px] font-bold text-[#064E3B]">
+                  {paymentList.length} / {kist.totalInstallments} Jama
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-2">
+                {slots.map((idx) => {
+                  const tx = paymentList[idx];
+                  const isPartial =
+                    tx && tx.amount < kist.installmentAmount;
+                  return (
+                    <div
+                      key={idx}
+                      className={`rounded-xl border p-2 text-center tabular-nums ${
+                        tx
+                          ? isPartial
+                            ? "border-amber-300 bg-amber-50 text-amber-900"
+                            : "border-emerald-200 bg-emerald-50/80 text-[#064E3B]"
+                          : "border-dashed border-slate-200 bg-slate-50/60 text-slate-400"
+                      }`}
+                    >
+                      <p className="text-[10px] font-bold">Kist {idx + 1}</p>
+                      <p className="mt-0.5 text-xs font-extrabold">
+                        {tx ? formatINR(tx.amount) : "—"}
+                      </p>
+                      <p className="mt-0.5 text-[9px]">
+                        {tx ? formatShortDate(tx.payment_date).slice(0, 6) : "Baaki"}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })()}
 
         {/* Payment History Timeline */}
         <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">

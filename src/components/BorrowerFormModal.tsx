@@ -171,8 +171,8 @@ export function BorrowerFormModal({
       return;
     }
     const phoneDigits = phone.replace(/[^\d]/g, "");
-    if (phoneDigits.length < 10) {
-      setError("Please enter a valid 10-digit mobile number.");
+    if (phone.trim() && phoneDigits.length < 10) {
+      setError("Please enter a valid 10-digit mobile number (or leave blank).");
       return;
     }
     if (principalNum <= 0) {
@@ -301,7 +301,7 @@ export function BorrowerFormModal({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600">
-                  Mobile Number *
+                  Mobile Number (Optional)
                 </label>
                 <input
                   type="tel"
@@ -310,7 +310,6 @@ export function BorrowerFormModal({
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="e.g. 9876543210"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-medium text-[#0F172A] tabular-nums outline-none transition focus:border-[#064E3B] focus:bg-white focus:ring-2 focus:ring-emerald-500/20"
-                  required
                 />
               </div>
             </div>
